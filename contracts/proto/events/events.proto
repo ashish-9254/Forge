@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package events;
+
+import "google/protobuf/timestamp.proto";
+import "identity/member.proto";
+
+message EventEnvelope {
+  string event_id = 1;       // dedupe key (the outbox row id)
+  string type = 2;           // also the routing key, e.g. task.handed_off
+  google.protobuf.Timestamp occurred_at = 3;
+  string correlation_id = 4; // threads through gateway, services, agents
+  string producer = 5;       // identity | tracker
+
+  oneof payload {
+    MemberCreated member_created = 10;
+    MemberUpdated member_updated = 11;
+    MemberDeactivated member_deactivated = 12;
+    MemberRolesChanged member_roles_changed = 13;
+
+    ProjectCreated project_created = 20;
+    ProjectUpdated project_updated = 21;
+    ProjectMemberAdded project_member_added = 22;
+    ProjectMemberRemoved project_member_removed = 23;
+
+    TaskCreated task_created = 30;
+    TaskRenamed task_renamed = 31;
+    TaskHandedOff task_handed_off = 32;
+    TaskStateChanged task_state_changed = 33;
+    TaskSubmittedForReview task_submitted_for_review = 34;
+    TaskApproved task_approved = 35;
+  }
+}
+
+// ---- Identity events ----
+message MemberCreated { identity.MemberSummary member = 1; }
+message MemberUpdated { identity.MemberSummary member = 1; }
+message MemberDeactivated { identity.MemberSummary member = 1; } // active = false
+message MemberRolesChanged {
+  string member_id = 1;
+  repeated identity.Role roles = 2; // the new platform ceiling
+  int64 version = 3;
+}
+
+// ---- Tracker events ----
+message ProjectCreated {
+  string project_id = 1;
+  string key = 2;
+  string name = 3;
+}
+message ProjectUpdated {
+  string project_id = 1;
+  string key = 2;
+  string name = 3;
+  string status = 4;
+}
+// Sent when a person gains their first or loses their last role on a project.
+message ProjectMemberAdded {
+  string project_id = 1;
+  string member_id = 2;
+  string role = 3;
+}
+message ProjectMemberRemoved {
+  string project_id = 1;
+  string member_id = 2;
+  string role = 3;
+}
+
+message TaskCreated {
+  string task_id = 1;
+  string project_id = 2;
+  string key = 3;  // CHK-142
+  string title = 4;
+  string type = 5;
+  string priority = 6;
+  string creator_id = 7;
+}
+message TaskRenamed {
+  string task_id = 1;
+  string key = 2;
+  string title = 3;
+}
+message TaskHandedOff {
+  string task_id = 1;
+  string project_id = 2;
+  string key = 3;
+  string handoff_id = 4;
+  string from_member_id = 5;
+  string to_member_id = 6;
+  // deliberately no note
+}
+// Not sent for submit-for-review or approval, which have their own events.
+message TaskStateChanged {
+  string task_id = 1;
+  string project_id = 2;
+  string key = 3;
+  string from_state = 4;
+  string to_state = 5;
+  string actor_id = 6;
+}
+// Also published on a re-review request, with the new head_sha.
+message TaskSubmittedForReview {
+  string task_id = 1;
+  string project_id = 2;
+  string key = 3;
+  string github_repo = 4;
+  int32 pr_number = 5;
+  string head_sha = 6;
+  string actor_id = 7;
+}
+message TaskApproved {
+  string task_id = 1;
+  string project_id = 2;
+  string key = 3;
+  string approver_id = 4;
+  bool self_approved = 5;  // approver was also the assignee
+}

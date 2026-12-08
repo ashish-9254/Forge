@@ -1,0 +1,76 @@
+# Local infrastructure: one Postgres per service (nothing shared) and RabbitMQ.
+# Services are added below as they are built.
+name: forge
+
+services:
+  identity-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: identity
+      POSTGRES_USER: ${DB_USER:-forge}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-forge}
+    ports: ["5441:5432"]
+    volumes: ["identity-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-forge} -d identity"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  tracker-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tracker
+      POSTGRES_USER: ${DB_USER:-forge}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-forge}
+    ports: ["5442:5432"]
+    volumes: ["tracker-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-forge} -d tracker"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  chat-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: chat
+      POSTGRES_USER: ${DB_USER:-forge}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-forge}
+    ports: ["5443:5432"]
+    volumes: ["chat-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-forge} -d chat"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-forge}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-forge}
+    ports:
+      - "5672:5672"     # AMQP
+      - "15673:15672"    # management UI
+    volumes: ["rabbit-data:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Add each service here when you build it, for example:
+  #
+  # identity:
+  #   build: { context: ., dockerfile: services/identity/Dockerfile }
+  #   depends_on:
+  #     identity-db: { condition: service_healthy }
+  #     rabbitmq: { condition: service_healthy }
+  #   ports: ["9001:9001"]
+
+volumes:
+  identity-data:
+  tracker-data:
+  chat-data:
+  rabbit-data:

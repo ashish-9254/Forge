@@ -1,0 +1,204 @@
+syntax = "proto3";
+
+package chat;
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "identity/member.proto";
+
+enum ChannelKind {
+  CHANNEL_KIND_UNSPECIFIED = 0;
+  CHANNEL_KIND_PROJECT = 1;
+  CHANNEL_KIND_TASK = 2;
+  CHANNEL_KIND_DM = 3;
+}
+enum MessageKind {
+  MESSAGE_KIND_UNSPECIFIED = 0;
+  MESSAGE_KIND_USER = 1;    // written by a member (a bot member counts, e.g. the standup agent)
+  MESSAGE_KIND_SYSTEM = 2;  // produced by an event, e.g. Riya handed CHK-142 to Aman
+}
+enum PresenceStatus {
+  PRESENCE_STATUS_UNSPECIFIED = 0;
+  PRESENCE_STATUS_ONLINE = 1;
+  PRESENCE_STATUS_OFFLINE = 2;
+}
+
+service ChatService {
+  rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse);
+  rpc GetChannel(GetChannelRequest) returns (Channel);
+  rpc OpenDirectMessage(OpenDirectMessageRequest) returns (Channel);
+  rpc JoinChannel(JoinChannelRequest) returns (Channel);  // Admins only
+  rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse);
+  rpc MarkRead(MarkReadRequest) returns (Channel);
+  rpc GetUnreadCounts(google.protobuf.Empty) returns (UnreadCounts);
+  rpc GetPresence(GetPresenceRequest) returns (GetPresenceResponse);
+  rpc PostBotMessage(PostBotMessageRequest) returns (Message);  // bots only
+}
+
+// ---- Shared shapes ----
+message Channel {
+  string id = 1;
+  ChannelKind kind = 2;
+  string project_id = 3;  // reference to Tracker; project rooms and task threads
+  string task_id = 4;     // reference to Tracker; task threads
+  string task_key = 5;    // CHK-142
+  string name = 6;        // project name, "CHK-142 title", or the other person for a DM
+  identity.MemberSummary dm_peer = 7;  // the other person, DMs only
+  int64 last_seq = 8;
+  int64 unread_count = 9;  // last_seq minus the caller's last_read_seq
+  google.protobuf.Timestamp last_message_at = 10;
+  bool archived = 11;
+}
+
+message TaskLink {
+  string key = 1;      // CHK-142, as typed
+  string task_id = 2;  // empty if Tracker could not resolve it yet
+}
+
+message Message {
+  string id = 1;
+  string channel_id = 2;
+  int64 seq = 3;  // exact position in the channel
+  MessageKind kind = 4;
+  identity.MemberSummary author = 5;  // from Chat's own cache; empty for pure system messages
+  string body_md = 6;  // blanked when deleted
+  repeated identity.MemberSummary mentions = 7;
+  repeated TaskLink task_links = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp edited_at = 10;
+  bool deleted = 11;
+}
+
+message Presence {
+  string member_id = 1;
+  PresenceStatus status = 2;
+  google.protobuf.Timestamp last_seen = 3;
+}
+
+// ---- Calls ----
+message ListChannelsRequest {
+  ChannelKind kind = 1;   // unspecified = all the caller belongs to
+  string project_id = 2;  // optional filter
+}
+message ListChannelsResponse { repeated Channel channels = 1; }
+
+message GetChannelRequest {
+  oneof by {
+    string channel_id = 1;
+    string task_id = 2;     // find a task's thread
+    string project_id = 3;  // find a project's room
+  }
+}
+
+message OpenDirectMessageRequest { string member_id = 1; }  // finds or creates the one DM channel for the pair
+message JoinChannelRequest { string channel_id = 1; }
+
+message ListMessagesRequest {
+  string channel_id = 1;
+  int64 before_seq = 2;  // 0 = start from the newest
+  int32 limit = 3;       // default 50
+}
+message ListMessagesResponse {
+  repeated Message messages = 1;  // oldest first within the page
+  bool has_more = 2;
+}
+
+message MarkReadRequest {
+  string channel_id = 1;
+  int64 seq = 2;
+}
+
+message UnreadCounts {
+  int64 total = 1;
+  map<string, int64> by_channel = 2;
+}
+
+message GetPresenceRequest { repeated string member_ids = 1; }
+message GetPresenceResponse { repeated Presence presence = 1; }
+
+message PostBotMessageRequest {
+  string project = 1;  // id or key; posts into that project's room
+  string body_md = 2;
+}
+
+// ---- The live connection (WebSocket, JSON frames) ----
+
+// Browser to Chat
+message ClientFrame {
+  oneof frame {
+    Authenticate authenticate = 1;  // must be the first frame; send again with a fresh token to stay connected
+    SendMessage send_message = 2;
+    EditMessage edit_message = 3;
+    DeleteMessage delete_message = 4;
+    SetTyping set_typing = 5;
+    MarkReadRequest mark_read = 6;
+    Ping ping = 7;  // heartbeat that keeps presence accurate
+  }
+}
+
+message Authenticate { string access_token = 1; }
+message SendMessage {
+  string channel_id = 1;
+  string client_msg_id = 2;  // browser-generated; makes a retry harmless
+  string body_md = 3;        // at most 4,000 characters
+  repeated string mentioned_member_ids = 4;  // chosen in the editor's @autocomplete
+}
+message EditMessage {
+  string message_id = 1;
+  string body_md = 2;
+  repeated string mentioned_member_ids = 3;
+}
+message DeleteMessage { string message_id = 1; }
+message SetTyping {
+  string channel_id = 1;
+  bool typing = 2;
+}
+message Ping {}
+
+// Chat to browser
+message ServerFrame {
+  oneof frame {
+    Ready ready = 1;                // after Authenticate succeeds
+    Message message_created = 2;
+    Message message_edited = 3;
+    MessageDeleted message_deleted = 4;
+    Ack ack = 5;
+    TypingChanged typing = 6;
+    PresenceChanged presence = 7;
+    UnreadChanged unread = 8;
+    Channel channel_updated = 9;    // new thread or DM, renamed, archived, access gained or lost
+    Error error = 10;
+    Pong pong = 11;
+  }
+}
+
+message Ready {
+  identity.MemberSummary member = 1;
+  int64 total_unread = 2;
+}
+message MessageDeleted {
+  string channel_id = 1;
+  string message_id = 2;
+}
+message Ack {
+  string client_msg_id = 1;
+  string message_id = 2;
+  int64 seq = 3;
+}
+message TypingChanged {
+  string channel_id = 1;
+  identity.MemberSummary member = 2;
+  bool typing = 3;
+}
+message PresenceChanged { Presence presence = 1; }
+message UnreadChanged {
+  string channel_id = 1;
+  int64 unread_count = 2;
+  int64 total_unread = 3;
+}
+message Error {
+  string code = 1;
+  string message = 2;
+  string client_msg_id = 3;
+}
+message Pong {}

@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package identity;
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "identity/member.proto";
+
+service IdentityService {
+  // 1. Logging in
+  rpc ExchangeChanneliCode(ExchangeChanneliCodeRequest) returns (Session);
+  rpc Register(RegisterRequest) returns (RegisterResponse); // sends the OTP email
+  rpc VerifyOtp(VerifyOtpRequest) returns (Session);
+  rpc Login(LoginRequest) returns (Session);
+  rpc RefreshSession(RefreshSessionRequest) returns (Session);
+  rpc Logout(LogoutRequest) returns (google.protobuf.Empty);
+  rpc AddEmailPassword(AddEmailPasswordRequest) returns (RegisterResponse);
+
+  // 2. Tokens
+  rpc GetSigningKeys(google.protobuf.Empty) returns (SigningKeys);
+  rpc ValidateToken(ValidateTokenRequest) returns (Claims);
+  rpc CreatePersonalAccessToken(CreatePatRequest) returns (CreatePatResponse);
+  rpc ListPersonalAccessTokens(google.protobuf.Empty) returns (ListPatResponse);
+  rpc RevokePersonalAccessToken(RevokePatRequest) returns (google.protobuf.Empty);
+  rpc ValidatePersonalAccessToken(ValidatePatRequest) returns (PatClaims);
+
+  // 3. Members
+  rpc GetMember(GetMemberRequest) returns (Member);
+  rpc GetMemberSummaries(GetMemberSummariesRequest) returns (GetMemberSummariesResponse);
+  rpc SearchMembers(SearchMembersRequest) returns (SearchMembersResponse);
+  rpc SetRoles(SetRolesRequest) returns (Member);                  // admin only
+  rpc DeactivateMember(DeactivateMemberRequest) returns (Member);  // admin only
+  rpc CreateBotMember(CreateBotMemberRequest) returns (CreateBotMemberResponse); // admin only
+}
+
+// ---- Logging in ----
+message ExchangeChanneliCodeRequest {
+  string code = 1;
+  string redirect_uri = 2;
+}
+message RegisterRequest {
+  string email = 1;
+  string password = 2;
+  string display_name = 3;
+}
+message RegisterResponse {
+  google.protobuf.Timestamp otp_expires_at = 1;
+}
+message VerifyOtpRequest {
+  string email = 1;
+  string otp = 2;
+}
+message LoginRequest {
+  string email = 1;
+  string password = 2;
+}
+message RefreshSessionRequest { string refresh_token = 1; }
+message LogoutRequest { string refresh_token = 1; }
+message AddEmailPasswordRequest {
+  string email = 1;
+  string password = 2;
+}
+
+message Session {
+  string access_token = 1;   // signed, short-lived
+  string refresh_token = 2;  // longer-lived, stored hashed, revocable
+  google.protobuf.Timestamp access_expires_at = 3;
+  MemberSummary member = 4;
+}
+
+// ---- Tokens ----
+message SigningKeys { repeated SigningKey keys = 1; }
+message SigningKey {
+  string kid = 1;
+  string public_key = 2;
+}
+message ValidateTokenRequest { string token = 1; }
+message Claims {            // what a verified token says
+  string member_id = 1;
+  repeated Role roles = 2;  // platform roles
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message CreatePatRequest {
+  string name = 1;
+  repeated string scopes = 2;  // tasks:read, tasks:write, tasks:approve
+  int32 expires_in_days = 3;
+}
+message CreatePatResponse {
+  string id = 1;
+  string token = 2;  // the raw token appears only here, once
+}
+message ListPatResponse { repeated PatInfo tokens = 1; }
+message PatInfo {
+  string id = 1;
+  string name = 2;
+  repeated string scopes = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  google.protobuf.Timestamp revoked_at = 5;
+  google.protobuf.Timestamp last_used_at = 6;
+}
+message RevokePatRequest { string id = 1; }
+message ValidatePatRequest { string token = 1; }
+message PatClaims {
+  string member_id = 1;
+  repeated Role roles = 2;
+  repeated string scopes = 3;
+  string access_token = 4;  // short-lived internal token carrying these scopes (the exchange)
+  google.protobuf.Timestamp access_expires_at = 5;
+}
+
+// ---- Members ----
+message GetMemberRequest { string id = 1; }
+message GetMemberSummariesRequest { repeated string ids = 1; }
+message GetMemberSummariesResponse { repeated MemberSummary members = 1; }
+message SearchMembersRequest {
+  string query = 1;
+  Role role = 2;
+  int32 limit = 3;
+}
+message SearchMembersResponse { repeated MemberSummary members = 1; }
+message SetRolesRequest {
+  string member_id = 1;
+  repeated Role roles = 2;
+}
+message DeactivateMemberRequest { string member_id = 1; }
+message CreateBotMemberRequest {
+  string name = 1;
+  repeated string scopes = 2;
+  int32 expires_in_days = 3;
+}
+message CreateBotMemberResponse {
+  MemberSummary member = 1;
+  string token = 2;  // appears only here, once
+}

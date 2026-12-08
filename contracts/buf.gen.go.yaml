@@ -1,0 +1,19 @@
+# Used for Tracker (Go). Run from services/tracker:
+#   buf generate ../../contracts --template ../../contracts/buf.gen.go.yaml
+# Needs on PATH:
+#   go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
+#   go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      # Replace with Tracker's go.mod module path + /gen/go
+      value: github.com/YOUR_ORG/forge/services/tracker/gen/go
+plugins:
+  - local: protoc-gen-go
+    out: gen/go
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: gen/go
+    opt: paths=source_relative

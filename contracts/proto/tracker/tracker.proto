@@ -1,0 +1,548 @@
+syntax = "proto3";
+
+package tracker;
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "common/date.proto";
+import "identity/member.proto";
+
+enum ProjectStatus {
+  PROJECT_STATUS_UNSPECIFIED = 0;
+  PROJECT_STATUS_ACTIVE = 1;
+  PROJECT_STATUS_ARCHIVED = 2;
+}
+enum ProjectRole {
+  PROJECT_ROLE_UNSPECIFIED = 0;
+  PROJECT_ROLE_MENTOR = 1;
+  PROJECT_ROLE_DEVELOPER = 2;
+}
+enum TaskState {
+  TASK_STATE_UNSPECIFIED = 0;
+  TASK_STATE_BACKLOG = 1;
+  TASK_STATE_TODO = 2;
+  TASK_STATE_IN_PROGRESS = 3;
+  TASK_STATE_IN_REVIEW = 4;
+  TASK_STATE_BLOCKED = 5;
+  TASK_STATE_DONE = 6;
+  TASK_STATE_CANCELLED = 7;
+}
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0;
+  PRIORITY_URGENT = 1;
+  PRIORITY_HIGH = 2;
+  PRIORITY_MEDIUM = 3;
+  PRIORITY_LOW = 4;
+}
+enum TaskType {
+  TASK_TYPE_UNSPECIFIED = 0;
+  TASK_TYPE_FEATURE = 1;
+  TASK_TYPE_BUG = 2;
+  TASK_TYPE_CHORE = 3;
+  TASK_TYPE_DOCS = 4;
+}
+enum Visibility {
+  VISIBILITY_UNSPECIFIED = 0;
+  VISIBILITY_PUBLIC = 1;
+  VISIBILITY_INTERNAL = 2;
+}
+enum PullRequestState {
+  PULL_REQUEST_STATE_UNSPECIFIED = 0;
+  PULL_REQUEST_STATE_DRAFT = 1;
+  PULL_REQUEST_STATE_OPEN = 2;
+  PULL_REQUEST_STATE_READY = 3;
+  PULL_REQUEST_STATE_MERGED = 4;
+  PULL_REQUEST_STATE_CLOSED = 5;
+}
+enum CiWorkflow {
+  CI_WORKFLOW_UNSPECIFIED = 0;
+  CI_WORKFLOW_CI = 1;
+  CI_WORKFLOW_CLAUDE_REVIEW = 2;
+}
+enum AgentKind {
+  AGENT_KIND_UNSPECIFIED = 0;
+  AGENT_KIND_TRIAGE = 1;
+  AGENT_KIND_REVIEW = 2;
+  AGENT_KIND_STANDUP = 3;
+  AGENT_KIND_NUDGE = 4;
+}
+enum RunStatus {
+  RUN_STATUS_UNSPECIFIED = 0;
+  RUN_STATUS_RUNNING = 1;
+  RUN_STATUS_SUCCEEDED = 2;
+  RUN_STATUS_FAILED = 3;
+}
+
+service TrackerService {
+  // 1. Projects and membership
+  rpc CreateProject(CreateProjectRequest) returns (Project);
+  rpc GetProject(GetProjectRequest) returns (Project);
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  rpc UpdateProject(UpdateProjectRequest) returns (Project);
+  rpc AddProjectMember(AddProjectMemberRequest) returns (ProjectMember);
+  rpc RemoveProjectMember(RemoveProjectMemberRequest) returns (google.protobuf.Empty);
+  rpc ListProjectMembers(ListProjectMembersRequest) returns (ListProjectMembersResponse);
+
+  // 2. Milestones and labels
+  rpc CreateMilestone(CreateMilestoneRequest) returns (Milestone);
+  rpc UpdateMilestone(UpdateMilestoneRequest) returns (Milestone);
+  rpc ListMilestones(ListMilestonesRequest) returns (ListMilestonesResponse);
+  rpc CreateLabel(CreateLabelRequest) returns (Label);
+  rpc UpdateLabel(UpdateLabelRequest) returns (Label);
+  rpc DeleteLabel(DeleteLabelRequest) returns (google.protobuf.Empty);
+  rpc ListLabels(ListLabelsRequest) returns (ListLabelsResponse);
+
+  // 3. Tasks
+  rpc CreateTask(CreateTaskRequest) returns (Task);
+  rpc GetTask(GetTaskRequest) returns (Task);
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  rpc UpdateTask(UpdateTaskRequest) returns (Task);
+  rpc SearchTasks(SearchTasksRequest) returns (SearchTasksResponse);
+
+  // 4. Checklist and dependencies
+  rpc AddSubtask(AddSubtaskRequest) returns (Subtask);
+  rpc UpdateSubtask(UpdateSubtaskRequest) returns (Subtask);
+  rpc DeleteSubtask(DeleteSubtaskRequest) returns (google.protobuf.Empty);
+  rpc AddDependency(DependencyRequest) returns (google.protobuf.Empty);
+  rpc RemoveDependency(DependencyRequest) returns (google.protobuf.Empty);
+
+  // 5. Handoff, review, approval
+  rpc Handoff(HandoffRequest) returns (HandoffResult);
+  rpc SubmitForReview(SubmitForReviewRequest) returns (Task);
+  rpc RequestReReview(RequestReReviewRequest) returns (Task);
+  rpc ApproveTask(ApproveTaskRequest) returns (Task);
+
+  // 6. Comments and timeline
+  rpc AddComment(AddCommentRequest) returns (Comment);
+  rpc EditComment(EditCommentRequest) returns (Comment);
+  rpc DeleteComment(DeleteCommentRequest) returns (google.protobuf.Empty);
+  rpc ListComments(ListCommentsRequest) returns (ListCommentsResponse);
+  rpc ListTimeline(ListTimelineRequest) returns (ListTimelineResponse);
+  rpc ListProjectActivity(ListProjectActivityRequest) returns (ListProjectActivityResponse);
+
+  // 7. GitHub and cross-service lookups
+  rpc RecordGithubEvent(RecordGithubEventRequest) returns (google.protobuf.Empty);
+  rpc GetAcceptanceCriteria(GetAcceptanceCriteriaRequest) returns (AcceptanceCriteria);
+  rpc ResolveTaskKey(ResolveTaskKeyRequest) returns (TaskRef);
+
+  // 8. Agent logging
+  rpc StartAgentRun(StartAgentRunRequest) returns (AgentRun);
+  rpc RecordToolCall(RecordToolCallRequest) returns (google.protobuf.Empty);
+  rpc FinishAgentRun(FinishAgentRunRequest) returns (AgentRun);
+  rpc ListAgentRuns(ListAgentRunsRequest) returns (ListAgentRunsResponse);
+  rpc GetAgentRun(GetAgentRunRequest) returns (AgentRun);
+}
+
+// ---- Projects and membership ----
+message Project {
+  string id = 1;
+  string key = 2;          // CHK, never changes
+  string name = 3;
+  string description = 4;
+  string github_repo = 5;  // IMG/chakra
+  identity.MemberSummary lead = 6;  // from Tracker's cache
+  ProjectStatus status = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message ProjectMember {
+  identity.MemberSummary member = 1;
+  ProjectRole role = 2;
+  google.protobuf.Timestamp added_at = 3;
+  string flag_reason = 4;  // set when the person's platform roles no longer allow this role
+}
+
+message CreateProjectRequest {
+  string key = 1;
+  string name = 2;
+  string description = 3;
+  string github_repo = 4;
+  string lead_id = 5;
+}
+message GetProjectRequest { string project = 1; }  // id or key
+message ListProjectsRequest { ProjectStatus status = 1; }  // unspecified = all the caller can see
+message ListProjectsResponse { repeated Project projects = 1; }
+message UpdateProjectRequest {
+  string project = 1;
+  optional string name = 2;
+  optional string description = 3;
+  optional string github_repo = 4;
+  optional string lead_id = 5;
+  optional ProjectStatus status = 6;  // archive or reactivate
+}
+message AddProjectMemberRequest {
+  string project = 1;
+  string member_id = 2;
+  ProjectRole role = 3;
+}
+message RemoveProjectMemberRequest {
+  string project = 1;
+  string member_id = 2;
+  ProjectRole role = 3;  // unspecified = remove every role this person holds here
+}
+message ListProjectMembersRequest { string project = 1; }
+message ListProjectMembersResponse { repeated ProjectMember members = 1; }
+
+// ---- Milestones and labels ----
+message Milestone {
+  string id = 1;
+  string project_id = 2;
+  string name = 3;
+  common.Date due_date = 4;
+  int32 total_tasks = 5;
+  int32 done_tasks = 6;
+}
+message CreateMilestoneRequest {
+  string project = 1;
+  string name = 2;
+  common.Date due_date = 3;
+}
+message UpdateMilestoneRequest {
+  string id = 1;
+  optional string name = 2;
+  common.Date due_date = 3;
+}
+message ListMilestonesRequest { string project = 1; }
+message ListMilestonesResponse { repeated Milestone milestones = 1; }
+
+message Label {
+  string id = 1;
+  string project_id = 2;
+  string name = 3;
+  string color = 4;
+}
+message CreateLabelRequest {
+  string project = 1;
+  string name = 2;
+  string color = 3;
+}
+message UpdateLabelRequest {
+  string id = 1;
+  optional string name = 2;
+  optional string color = 3;
+}
+message DeleteLabelRequest { string id = 1; }
+message ListLabelsRequest { string project = 1; }
+message ListLabelsResponse { repeated Label labels = 1; }
+
+// ---- Tasks ----
+message TaskRef {  // a pointer to another task
+  string id = 1;
+  string key = 2;  // CHK-141
+  string title = 3;
+  TaskState state = 4;
+}
+
+message TaskSummary {  // used by lists and the board
+  string id = 1;
+  string key = 2;  // CHK-142
+  string title = 3;
+  TaskState state = 4;
+  Priority priority = 5;
+  TaskType type = 6;
+  identity.MemberSummary assignee = 7;
+  repeated Label labels = 8;
+  common.Date due_date = 9;
+  string milestone_id = 10;
+  bool has_open_blockers = 11;  // drives the warning on the board
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+message Task {  // used by GetTask
+  TaskSummary summary = 1;
+  string project_id = 2;
+  string description = 3;          // markdown
+  string acceptance_criteria = 4;  // markdown
+  identity.MemberSummary reviewer = 5;
+  identity.MemberSummary creator = 6;
+  int32 estimate = 7;
+  repeated Subtask subtasks = 8;
+  repeated TaskRef blocks = 9;
+  repeated TaskRef blocked_by = 10;
+  repeated PullRequest pull_requests = 11;  // current one first
+  google.protobuf.Timestamp created_at = 12;
+}
+
+message CreateTaskRequest {
+  string project = 1;
+  string title = 2;
+  string description = 3;
+  string acceptance_criteria = 4;
+  TaskType type = 5;
+  Priority priority = 6;
+  string reviewer_id = 7;
+  string milestone_id = 8;
+  repeated string label_ids = 9;
+  common.Date due_date = 10;
+  int32 estimate = 11;
+  // no assignee: a task is assigned only through Handoff
+}
+
+message GetTaskRequest { string task = 1; }  // id or key
+
+message ListTasksRequest {
+  string project = 1;  // optional
+  repeated TaskState states = 2;
+  repeated Priority priorities = 3;
+  string assignee_id = 4;
+  bool assigned_to_me = 5;  // the My Tasks view
+  repeated string label_ids = 6;
+  common.Date due_before = 7;
+  string milestone_id = 8;
+  int32 page_size = 9;
+  string page_token = 10;
+  google.protobuf.Timestamp updated_before = 11;  // used by the Nudge agent to find quiet tasks
+  string reviewer_id = 12;  // the review queue
+}
+message ListTasksResponse {
+  repeated TaskSummary tasks = 1;
+  string next_page_token = 2;
+}
+
+message LabelIds { repeated string ids = 1; }
+
+message UpdateTaskRequest {
+  string task = 1;
+  optional string title = 2;
+  optional string description = 3;
+  optional string acceptance_criteria = 4;
+  optional TaskState state = 5;  // may not be IN_REVIEW or DONE
+  optional Priority priority = 6;
+  optional TaskType type = 7;
+  optional string reviewer_id = 8;
+  optional string milestone_id = 9;
+  LabelIds label_ids = 10;  // present = replace the whole set
+  common.Date due_date = 11;
+  optional int32 estimate = 12;
+  // no assignee: only Handoff changes it
+}
+
+message SearchTasksRequest {
+  string query = 1;
+  string project = 2;
+  int32 limit = 3;
+}
+message SearchTasksResponse { repeated TaskSummary tasks = 1; }
+
+// ---- Checklist and dependencies ----
+message Subtask {
+  string id = 1;
+  string text = 2;
+  bool done = 3;
+  int32 position = 4;
+}
+message AddSubtaskRequest {
+  string task = 1;
+  string text = 2;
+}
+message UpdateSubtaskRequest {
+  string id = 1;
+  optional string text = 2;
+  optional bool done = 3;
+  optional int32 position = 4;
+}
+message DeleteSubtaskRequest { string id = 1; }
+
+message DependencyRequest {
+  string blocker = 1;  // the task that must finish first (id or key)
+  string blocked = 2;  // the task that has to wait
+}
+
+// ---- Handoff, review, approval ----
+message Handoff {
+  string id = 1;
+  identity.MemberSummary from_member = 2;
+  identity.MemberSummary to_member = 3;
+  string note = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+message HandoffRequest {
+  string task = 1;
+  string to_member_id = 2;  // must be an active Developer on the project
+  string note = 3;          // optional
+}
+message HandoffResult {
+  Task task = 1;
+  Handoff handoff = 2;
+}
+message SubmitForReviewRequest { string task = 1; }
+message RequestReReviewRequest { string task = 1; }
+message ApproveTaskRequest {
+  string task = 1;
+  string note = 2;
+}
+
+// ---- Comments and timeline ----
+message Comment {
+  string id = 1;
+  string task_id = 2;
+  identity.MemberSummary author = 3;
+  string body_md = 4;  // blanked when deleted
+  Visibility visibility = 5;
+  repeated identity.MemberSummary mentions = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp edited_at = 8;
+  bool deleted = 9;
+}
+message AddCommentRequest {
+  string task = 1;
+  string body_md = 2;
+  Visibility visibility = 3;
+  repeated string mentioned_member_ids = 4;  // chosen in the editor's @autocomplete
+}
+message EditCommentRequest {
+  string id = 1;
+  string body_md = 2;
+  repeated string mentioned_member_ids = 3;
+}
+message DeleteCommentRequest { string id = 1; }
+message ListCommentsRequest {
+  string task = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+message ListCommentsResponse {
+  repeated Comment comments = 1;
+  string next_page_token = 2;
+}
+
+message TimelineEvent {
+  string id = 1;
+  string task_id = 2;
+  string task_key = 3;  // so project-wide activity can show CHK-142
+  identity.MemberSummary actor = 4;  // empty for GitHub-originated entries
+  string type = 5;  // state_changed, handoff, comment_added, pr_linked, ci_result, agent_review, approved, ...
+  google.protobuf.Struct data = 6;  // details that differ per type
+  string link_url = 7;  // the PR, CI run, review or comment
+  Visibility visibility = 8;
+  string comment_id = 9;
+  google.protobuf.Timestamp created_at = 10;
+}
+message ListTimelineRequest {
+  string task = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+message ListTimelineResponse {
+  repeated TimelineEvent events = 1;
+  string next_page_token = 2;
+}
+message ListProjectActivityRequest {
+  string project = 1;
+  google.protobuf.Timestamp since = 2;
+  int32 page_size = 3;
+  string page_token = 4;
+}
+message ListProjectActivityResponse {
+  repeated TimelineEvent events = 1;
+  string next_page_token = 2;
+}
+
+// ---- GitHub and lookups ----
+message CiRun {
+  string id = 1;
+  CiWorkflow workflow = 2;
+  string status = 3;      // queued, running, done
+  string conclusion = 4;  // passed, failed
+  string run_url = 5;
+  string head_sha = 6;
+  bool stale = 7;         // ran against an older commit than the PR's current one
+}
+message PrReview {
+  string id = 1;
+  string summary = 2;
+  int32 notes_count = 3;
+  string review_url = 4;
+  string head_sha = 5;
+  bool stale = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+message PullRequest {
+  string id = 1;
+  int32 number = 2;
+  string url = 3;
+  string title = 4;
+  string branch = 5;
+  PullRequestState state = 6;
+  string head_sha = 7;
+  bool is_current = 8;  // the PR the task page shows first
+  repeated CiRun ci_runs = 9;
+  PrReview latest_review = 10;
+}
+
+message RecordGithubEventRequest {
+  string delivery_id = 1;  // GitHub's id, used to ignore repeated deliveries
+  string event_name = 2;   // pull_request, check_run, pull_request_review, ...
+  bytes payload = 3;       // the webhook body, forwarded unchanged
+}
+message GetAcceptanceCriteriaRequest {
+  string task = 1;
+  string github_repo = 2;
+}
+message AcceptanceCriteria {
+  string key = 1;
+  string title = 2;
+  string acceptance_criteria = 3;
+}
+message ResolveTaskKeyRequest { string key = 1; }  // CHK-142; returns a TaskRef
+
+// ---- Agent logging ----
+message ToolCall {
+  int32 seq = 1;
+  string tool = 2;
+  google.protobuf.Struct args = 3;
+  google.protobuf.Struct result = 4;
+  string status = 5;
+  google.protobuf.Timestamp at = 6;
+}
+message AgentRun {
+  string id = 1;
+  AgentKind agent = 2;
+  identity.MemberSummary bot = 3;
+  string task_id = 4;     // empty for per-project runs like standup
+  string project_id = 5;
+  string trigger = 6;     // the event id, schedule tick or webhook
+  string correlation_id = 7;
+  RunStatus status = 8;
+  google.protobuf.Struct input = 9;
+  google.protobuf.Struct output = 10;
+  string error = 11;
+  google.protobuf.Timestamp started_at = 12;
+  google.protobuf.Timestamp finished_at = 13;
+  repeated ToolCall tool_calls = 14;  // filled by GetAgentRun
+}
+message StartAgentRunRequest {
+  AgentKind agent = 1;
+  string task = 2;
+  string project = 3;
+  string trigger = 4;
+  google.protobuf.Struct input = 5;
+}
+message RecordToolCallRequest {
+  string run_id = 1;
+  string tool = 2;
+  google.protobuf.Struct args = 3;
+  google.protobuf.Struct result = 4;
+  string status = 5;
+}
+message FinishAgentRunRequest {
+  string run_id = 1;
+  RunStatus status = 2;
+  google.protobuf.Struct output = 3;
+  string error = 4;
+}
+message ListAgentRunsRequest {
+  AgentKind agent = 1;
+  string task = 2;
+  string project = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+  string trigger = 6;  // lets AI/MCP check whether it already handled an event
+}
+message ListAgentRunsResponse {
+  repeated AgentRun runs = 1;
+  string next_page_token = 2;
+}
+message GetAgentRunRequest { string id = 1; }

@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package identity;
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_ADMIN = 1;
+  ROLE_MENTOR = 2;
+  ROLE_DEVELOPER = 3;
+}
+
+enum MemberKind {
+  MEMBER_KIND_UNSPECIFIED = 0;
+  MEMBER_KIND_HUMAN = 1;
+  MEMBER_KIND_BOT = 2; // agents run as bot members
+}
+
+// The small shape other services cache and that events carry.
+message MemberSummary {
+  string id = 1;            // UUID, the only thing others store as a reference
+  string display_name = 2;
+  string avatar_url = 3;
+  bool active = 4;          // false = deactivated or graduated
+  MemberKind kind = 5;
+  int64 version = 6;        // increments on every change
+}
+
+// The full record, returned only by Identity's own calls.
+message Member {
+  MemberSummary summary = 1;
+  string email = 2;
+  repeated Role roles = 3;  // platform roles (the ceiling)
+  string channeli_id = 4;   // empty for email/password members
+}
