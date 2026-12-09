@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: identity
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5441/identity}
+    username: ${DB_USER:forge}
+    password: ${DB_PASSWORD:forge}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    locations: classpath:migrations
