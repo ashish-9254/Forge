@@ -1,6 +1,8 @@
 spring:
   application:
     name: identity
+  main:
+    keep-alive: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5441/identity}
     username: ${DB_USER:forge}
@@ -11,3 +13,12 @@ spring:
     open-in-view: false
   flyway:
     locations: classpath:migrations
+
+grpc:
+  port: 9001
+
+bootstrap:
+  admin:
+    email: ${BOOTSTRAP_ADMIN_EMAIL:admin@forge.local}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:admin12345}
+    name: ${BOOTSTRAP_ADMIN_NAME:Forge Admin}

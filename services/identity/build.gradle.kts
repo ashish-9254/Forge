@@ -33,6 +33,9 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-flyway-test")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+	runtimeOnly("io.grpc:grpc-netty-shaded:$grpcVersion")
+	implementation("com.google.protobuf:protobuf-java-util:$protobufVersion")
+	implementation("org.springframework.security:spring-security-crypto")
 }
 
 tasks.withType<Test> {
