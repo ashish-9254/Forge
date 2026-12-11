@@ -36,6 +36,9 @@ dependencies {
 	runtimeOnly("io.grpc:grpc-netty-shaded:$grpcVersion")
 	implementation("com.google.protobuf:protobuf-java-util:$protobufVersion")
 	implementation("org.springframework.security:spring-security-crypto")
+	implementation("com.nimbusds:nimbus-jose-jwt:10.9.1")
+	testImplementation("org.springframework.boot:spring-boot-starter-test")
+	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.withType<Test> {

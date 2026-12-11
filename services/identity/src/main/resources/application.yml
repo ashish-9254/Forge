@@ -22,3 +22,9 @@ bootstrap:
     email: ${BOOTSTRAP_ADMIN_EMAIL:admin@forge.local}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:admin12345}
     name: ${BOOTSTRAP_ADMIN_NAME:Forge Admin}
+
+signing:
+  key-secret: ${SIGNING_KEY_SECRET:dev-only-change-me}
+
+token:
+  access-ttl-minutes: 15

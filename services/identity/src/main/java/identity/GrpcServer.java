@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
+import identity.auth.AuthInterceptor;
 
 @Component
 public class GrpcServer implements SmartLifecycle {
@@ -20,9 +21,9 @@ public class GrpcServer implements SmartLifecycle {
     private final int port;
     private boolean running = false;
 
-    public GrpcServer(IdentityGrpcService service, @Value("${grpc.port}") int port) {
+    public GrpcServer(IdentityGrpcService service, AuthInterceptor auth, @Value("${grpc.port}") int port) {
         this.port = port;
-        this.server = ServerBuilder.forPort(port).addService(service).build();
+        this.server = ServerBuilder.forPort(port).intercept(auth).addService(service).build();
     }
 
     @Override
