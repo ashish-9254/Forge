@@ -13,6 +13,13 @@ spring:
     open-in-view: false
   flyway:
     locations: classpath:migrations
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: ${RABBIT_PORT:5672}
+    username: ${RABBIT_USER:forge}
+    password: ${RABBIT_PASSWORD:forge}
+    publisher-confirm-type: simple
+    connection-timeout: 5s
 
 grpc:
   port: 9001

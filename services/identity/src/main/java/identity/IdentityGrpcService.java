@@ -2,33 +2,50 @@ package identity;
 
 import com.google.protobuf.Empty;
 import com.google.protobuf.Timestamp;
+import contracts.identity.GetMemberRequest;
+import contracts.identity.GetMemberSummariesRequest;
+import contracts.identity.GetMemberSummariesResponse;
 import contracts.identity.IdentityServiceGrpc;
 import contracts.identity.LoginRequest;
+import contracts.identity.Member;
 import contracts.identity.Session;
 import contracts.identity.SigningKey;
 import contracts.identity.SigningKeys;
+import identity.auth.CallContext;
 import identity.auth.LoginService;
+import identity.member.MemberEntity;
 import identity.member.MemberService;
 import identity.token.SigningKeyEntity;
 import identity.token.SigningKeyService;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 @Component
 public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImplBase {
 
+    private static final int MAX_SUMMARY_IDS = 200;
+
     private final LoginService loginService;
     private final SigningKeyService signingKeys;
+    private final MemberService memberService;
 
-    public IdentityGrpcService(LoginService loginService, SigningKeyService signingKeys) {
+    public IdentityGrpcService(LoginService loginService, SigningKeyService signingKeys,
+                               MemberService memberService) {
         this.loginService = loginService;
         this.signingKeys = signingKeys;
+        this.memberService = memberService;
     }
 
-    // Methods stay thin: call a service, build the reply. Anything not overridden returns UNIMPLEMENTED.
+    // Methods stay thin: check access, call a service, build the reply.
+    // Anything not overridden returns UNIMPLEMENTED.
 
     @Override
     public void login(LoginRequest request, StreamObserver<Session> responseObserver) {
@@ -57,6 +74,68 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
+    }
+
+    /** The member themself, or a Mentor/Admin. Email and Channel i id only for the member or an Admin. */
+    @Override
+    public void getMember(GetMemberRequest request, StreamObserver<Member> responseObserver) {
+        UUID id = parseUuid(request.getId());
+        if (id == null) {
+            responseObserver.onError(invalid("id must be a UUID"));
+            return;
+        }
+        CallContext.Caller caller = CallContext.caller();
+        boolean self = caller.memberId().equals(id.toString());
+        if (!self && !caller.isMentorOrAdmin()) {
+            // Checked before the lookup, so a Developer cannot probe which ids exist.
+            responseObserver.onError(Status.PERMISSION_DENIED
+                    .withDescription("not allowed to read this member").asRuntimeException());
+            return;
+        }
+        Optional<MemberEntity> found = memberService.find(id);
+        if (found.isEmpty()) {
+            responseObserver.onError(Status.NOT_FOUND.withDescription("no such member").asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(MemberService.toMember(found.get(), self || caller.isAdmin()));
+        responseObserver.onCompleted();
+    }
+
+    /** Any logged-in caller. Unknown ids are left out; deactivated members still resolve (active = false). */
+    @Override
+    public void getMemberSummaries(GetMemberSummariesRequest request,
+                                   StreamObserver<GetMemberSummariesResponse> responseObserver) {
+        if (request.getIdsCount() > MAX_SUMMARY_IDS) {
+            responseObserver.onError(invalid("at most " + MAX_SUMMARY_IDS + " ids per call"));
+            return;
+        }
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (String raw : request.getIdsList()) {
+            UUID id = parseUuid(raw);
+            if (id == null) {
+                responseObserver.onError(invalid("every id must be a UUID"));
+                return;
+            }
+            ids.add(id);
+        }
+        GetMemberSummariesResponse.Builder reply = GetMemberSummariesResponse.newBuilder();
+        for (MemberEntity member : memberService.findAll(ids)) {
+            reply.addMembers(MemberService.toSummary(member));
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    private static UUID parseUuid(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static StatusRuntimeException invalid(String message) {
+        return Status.INVALID_ARGUMENT.withDescription(message).asRuntimeException();
     }
 
     private static Timestamp toTimestamp(Instant t) {

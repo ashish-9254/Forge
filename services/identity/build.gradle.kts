@@ -39,10 +39,13 @@ dependencies {
 	implementation("com.nimbusds:nimbus-jose-jwt:10.9.1")
 	testImplementation("org.springframework.boot:spring-boot-starter-test")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+	implementation("org.springframework.boot:spring-boot-starter-rabbitmq")
+	implementation("org.springframework.amqp:spring-rabbit")
 }
 
 tasks.withType<Test> {
-	useJUnitPlatform()
+    useJUnitPlatform()
+    systemProperty("outbox.publisher.enabled", "false")
 }
 
 sourceSets {

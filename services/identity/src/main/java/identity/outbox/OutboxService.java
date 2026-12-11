@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -51,5 +52,17 @@ public class OutboxService {
         } catch (InvalidProtocolBufferException e) {
             throw new IllegalStateException("could not serialize event " + type, e);
         }
+    }
+
+    /** The next batch to publish, oldest first. */
+    @Transactional(readOnly = true)
+    public List<OutboxEvent> pending() {
+        return outbox.findTop100ByPublishedAtIsNullOrderByCreatedAtAsc();
+    }
+
+    /** Called only after the broker has confirmed the event. */
+    @Transactional
+    public void markPublished(UUID id) {
+        outbox.findById(id).ifPresent(OutboxEvent::markPublished);
     }
 }
