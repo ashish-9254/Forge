@@ -22,7 +22,7 @@ func run(v *Verifier, md metadata.MD) (handlerCtx context.Context, called bool, 
 	}
 	ctx := metadata.NewIncomingContext(context.Background(), md)
 	info := &grpc.UnaryServerInfo{FullMethod: "/tracker.TrackerService/GetTask"}
-	_, err = UnaryInterceptor(v)(ctx, nil, info, handler)
+	_, err = UnaryInterceptor(v, testGatewaySecret)(ctx, nil, info, handler)
 	return handlerCtx, called, err
 }
 

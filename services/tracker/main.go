@@ -56,7 +56,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("listen on port %s: %w", cfg.GRPCPort, err)
 	}
-	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(auth.UnaryInterceptor(auth.NewVerifier(keys))))
+	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(auth.UnaryInterceptor(auth.NewVerifier(keys), cfg.GatewaySecret)))
 	resolver := members.NewResolver(db.Store(), identity)
 	trackerpb.RegisterTrackerServiceServer(grpcServer, server.New(db, resolver, identity))
 

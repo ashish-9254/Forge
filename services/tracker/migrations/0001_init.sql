@@ -172,7 +172,7 @@ create table ci_runs (
     id              uuid primary key,
     pull_request_id uuid not null references pull_requests (id),
     head_sha        text not null,               -- stale if it differs from the PR head
-    workflow        text not null check (workflow in ('ci', 'claude_review')),
+    workflow        text not null check (workflow in ('ci', 'ai_review')),
     status          text not null,               -- queued / running / done
     conclusion      text,                        -- passed / failed
     run_url         text,

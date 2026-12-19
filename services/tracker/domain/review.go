@@ -58,7 +58,7 @@ type ReReviewInput struct {
 }
 
 // CheckRequestReReview: only the assignee, only while the task is In Review, and only when the
-// current commit has no review yet (each review is a paid run).
+// current commit has no review yet (each review uses model quota).
 func CheckRequestReReview(in ReReviewInput, a Actor) error {
 	switch {
 	case !a.IsAssignee:

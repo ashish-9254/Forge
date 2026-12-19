@@ -58,7 +58,7 @@ enum PullRequestState {
 enum CiWorkflow {
   CI_WORKFLOW_UNSPECIFIED = 0;
   CI_WORKFLOW_CI = 1;
-  CI_WORKFLOW_CLAUDE_REVIEW = 2;
+  CI_WORKFLOW_AI_REVIEW = 2;
 }
 enum AgentKind {
   AGENT_KIND_UNSPECIFIED = 0;

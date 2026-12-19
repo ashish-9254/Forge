@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"regexp"
@@ -19,6 +21,15 @@ type ctxKey int
 const (
 	callerKey ctxKey = iota
 	correlationKey
+	gatewayKey
+)
+
+// The Gateway makes exactly one call on its own account: it forwards GitHub webhooks. It proves
+// who it is with a shared secret instead of a login token. This is a stopgap until
+// service-to-service authentication is decided.
+const (
+	gatewayMethod       = "/tracker.TrackerService/RecordGithubEvent"
+	gatewaySecretHeader = "x-gateway-secret"
 )
 
 // CallerFrom returns the verified caller of the request being served.
@@ -33,12 +44,19 @@ func CorrelationID(ctx context.Context) string {
 	return id
 }
 
+// IsGateway says whether the request being served was made by the Gateway, with its secret.
+func IsGateway(ctx context.Context) bool {
+	ok, _ := ctx.Value(gatewayKey).(bool)
+	return ok
+}
+
 // A caller-supplied id ends up in logs, so only a safe shape is accepted.
 var safeID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
 // UnaryInterceptor rejects calls without a valid bearer token, and attaches the caller
-// and a correlation id to the context of those that have one. Every Tracker call needs a token.
-func UnaryInterceptor(v *Verifier) grpc.UnaryServerInterceptor {
+// and a correlation id to the context of those that have one. Every Tracker call needs a token,
+// except the Gateway's webhook call, which needs the gateway secret and accepts no token.
+func UnaryInterceptor(v *Verifier, gatewaySecret string) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		md, _ := metadata.FromIncomingContext(ctx)
 		md = md.Copy()
@@ -52,6 +70,13 @@ func UnaryInterceptor(v *Verifier) grpc.UnaryServerInterceptor {
 		md.Set("x-correlation-id", corrID)
 		ctx = metadata.NewIncomingContext(ctx, md)
 		ctx = context.WithValue(ctx, correlationKey, corrID)
+
+		if info.FullMethod == gatewayMethod {
+			if err := checkGatewaySecret(first(md, gatewaySecretHeader), gatewaySecret); err != nil {
+				return nil, reject(info.FullMethod, corrID, codes.Unauthenticated, "invalid gateway credentials", err.Error())
+			}
+			return handler(context.WithValue(ctx, gatewayKey, true), req)
+		}
 
 		raw, ok := bearerToken(first(md, "authorization"))
 		if !ok {
@@ -67,6 +92,18 @@ func UnaryInterceptor(v *Verifier) grpc.UnaryServerInterceptor {
 		}
 		return handler(context.WithValue(ctx, callerKey, caller), req)
 	}
+}
+
+// checkGatewaySecret compares in constant time. With no secret configured, nothing passes.
+func checkGatewaySecret(given, configured string) error {
+	if configured == "" {
+		return errors.New("GATEWAY_SECRET is not set, so gateway calls are refused")
+	}
+	a, b := sha256.Sum256([]byte(given)), sha256.Sum256([]byte(configured))
+	if subtle.ConstantTimeCompare(a[:], b[:]) != 1 {
+		return errors.New("wrong gateway secret")
+	}
+	return nil
 }
 
 func reject(method, corrID string, code codes.Code, shown, reason string) error {
@@ -94,5 +131,12 @@ func bearerToken(header string) (string, bool) {
 // interceptor sets them. It lets tests exercise calls without making tokens.
 func WithCaller(ctx context.Context, c Caller, correlationID string) context.Context {
 	ctx = context.WithValue(ctx, callerKey, c)
+	return context.WithValue(ctx, correlationKey, correlationID)
+}
+
+// WithGateway returns a context marked as a call from the Gateway, the way the interceptor sets
+// it. It lets tests exercise the webhook call without the secret.
+func WithGateway(ctx context.Context, correlationID string) context.Context {
+	ctx = context.WithValue(ctx, gatewayKey, true)
 	return context.WithValue(ctx, correlationKey, correlationID)
 }
