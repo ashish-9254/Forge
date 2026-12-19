@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // TimelineRow is one timeline entry as it is read back, with its task's key.
@@ -14,7 +16,7 @@ type TimelineRow struct {
 	CreatedAt                                                          time.Time
 }
 
-// TimelineCursor marks where the previous page ended.
+// TimelineCursor marks where the previous page ended: the time and id of its last entry.
 type TimelineCursor struct {
 	At time.Time
 	ID string
@@ -28,6 +30,14 @@ type TimelineFilter struct {
 	Limit    int
 }
 
+// timelineSelect reads timeline entries together with the key of their task.
+const timelineSelect = `
+	select e.id::text, e.task_id::text, p.key || '-' || t.number::text, coalesce(e.actor_id::text, ''),
+	       e.type, e.data::text, coalesce(e.link_url, ''), e.visibility, coalesce(e.comment_id::text, ''), e.created_at
+	from timeline_events e
+	join tasks t on t.id = e.task_id
+	join projects p on p.id = t.project_id`
+
 // ListTimeline returns a task's entries, oldest first.
 func (s *Store) ListTimeline(ctx context.Context, f TimelineFilter) ([]TimelineRow, error) {
 	var at *time.Time
@@ -35,12 +45,7 @@ func (s *Store) ListTimeline(ctx context.Context, f TimelineFilter) ([]TimelineR
 	if f.After != nil {
 		at, afterID = &f.After.At, f.After.ID
 	}
-	rows, err := s.q.Query(ctx, `
-		select e.id::text, e.task_id::text, p.key || '-' || t.number::text, coalesce(e.actor_id::text, ''),
-		       e.type, e.data::text, coalesce(e.link_url, ''), e.visibility, coalesce(e.comment_id::text, ''), e.created_at
-		from timeline_events e
-		join tasks t on t.id = e.task_id
-		join projects p on p.id = t.project_id
+	rows, err := s.q.Query(ctx, timelineSelect+`
 		where e.task_id = $1::uuid
 		  and ($2::bool or e.visibility = 'public')
 		  and ($3::timestamptz is null or (e.created_at, e.id) > ($3::timestamptz, nullif($4::text, '')::uuid))
@@ -49,8 +54,12 @@ func (s *Store) ListTimeline(ctx context.Context, f TimelineFilter) ([]TimelineR
 	if err != nil {
 		return nil, fmt.Errorf("read the timeline of task %s: %w", f.TaskID, err)
 	}
-	defer rows.Close()
+	return readTimelineRows(rows)
+}
 
+// readTimelineRows reads and closes the rows of a query that selected timelineSelect.
+func readTimelineRows(rows pgx.Rows) ([]TimelineRow, error) {
+	defer rows.Close()
 	var out []TimelineRow
 	for rows.Next() {
 		var r TimelineRow
