@@ -277,8 +277,8 @@ func (s *Server) visibleTask(ctx context.Context, caller auth.Caller, ref domain
 	return task, nil
 }
 
-// taskReply builds the full task: labels, people, checklist and dependencies. Pull requests
-// are added when the GitHub step is built.
+// taskReply builds the full task: labels, people, checklist and dependencies, and the
+// pull requests with their latest CI runs and review.
 func (s *Server) taskReply(ctx context.Context, t store.Task) (*trackerpb.Task, error) {
 	st := s.db.Store()
 	labels, err := st.TaskLabels(ctx, []string{t.ID})
@@ -301,7 +301,7 @@ func (s *Server) taskReply(ctx context.Context, t store.Task) (*trackerpb.Task, 
 	if err != nil {
 		return nil, internal(ctx, "resolve task people", err)
 	}
-	return toTask(t, labels[t.ID], subtasks, blocking, blockedBy, people), nil
+	return s.withPullRequests(ctx, toTask(t, labels[t.ID], subtasks, blocking, blockedBy, people))
 }
 
 // taskSummaries converts a page of tasks, reading labels and people once for the whole page.
