@@ -18,8 +18,8 @@ import (
 )
 
 // RecordGithubEvent takes a GitHub webhook body that the Gateway has already checked, and writes
-// what it says onto the task timeline. Only the Gateway may call it. For now only pull_request
-// events are read; ping and every other kind are accepted and ignored. A repeated delivery id
+// what it says onto the task timeline. Only the Gateway may call it. It reads pull_request, workflow_run and
+// pull_request_review events; ping and every other kind are accepted and ignored. A repeated delivery id
 // changes nothing, and nothing is published to the event bus.
 func (s *Server) RecordGithubEvent(ctx context.Context, req *trackerpb.RecordGithubEventRequest) (*emptypb.Empty, error) {
 	if !auth.IsGateway(ctx) {
@@ -29,8 +29,8 @@ func (s *Server) RecordGithubEvent(ctx context.Context, req *trackerpb.RecordGit
 	if delivery == "" || len(delivery) > 100 {
 		return nil, status.Error(codes.InvalidArgument, "delivery_id is required and at most 100 characters")
 	}
-	if req.GetEventName() == "pull_request" {
-		if err := s.recordPullRequest(ctx, delivery, req.GetPayload()); err != nil {
+	if isGithubEvent(req.GetEventName()) {
+		if err := s.recordGithubEvent(ctx, delivery, req.GetEventName(), req.GetPayload()); err != nil {
 			return nil, err
 		}
 	}

@@ -229,7 +229,7 @@ func TestOnlyTheGatewayRecordsGithubEvents(t *testing.T) {
 	wantCode(t, call(strings.Repeat("d", 101), "pull_request", good), codes.InvalidArgument)
 	wantCode(t, call("d", "pull_request", []byte("not json")), codes.InvalidArgument)
 	wantCode(t, call("d", "pull_request", []byte(`{"action":"opened"}`)), codes.InvalidArgument)
-	for _, event := range []string{"ping", "workflow_run", "pull_request_review", "issues", ""} {
+	for _, event := range []string{"ping", "issues", "push", ""} {
 		if err := call("d-"+event, event, []byte("{}")); err != nil {
 			t.Errorf("event %q is accepted and ignored, got %v", event, err)
 		}
