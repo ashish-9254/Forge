@@ -1,5 +1,5 @@
-# Local infrastructure: one Postgres per service (nothing shared) and RabbitMQ.
-# Services are added below as they are built.
+# Local infrastructure: one Postgres per service (nothing shared) and RabbitMQ,
+# then the services that have been built.
 name: forge
 
 services:
@@ -60,7 +60,28 @@ services:
       timeout: 5s
       retries: 10
 
-  # Add each service here when you build it, for example:
+  # Tracker. Stop `go run .` before starting it: both use port 9002 and the queue tracker.q.
+  # Identity is not in compose yet, so Tracker reaches the one running on this machine.
+  tracker:
+    build: { context: ., dockerfile: services/tracker/Dockerfile }
+    environment:
+      DB_URL: postgres://${DB_USER:-forge}:${DB_PASSWORD:-forge}@tracker-db:5432/tracker
+      RABBIT_URL: amqp://${RABBIT_USER:-forge}:${RABBIT_PASSWORD:-forge}@rabbitmq:5672/
+      IDENTITY_ADDR: ${IDENTITY_ADDR:-host.docker.internal:9001}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      tracker-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    ports: ["9002:9002"]
+    volumes: ["tracker-keys:/data"]    # the cache of Identity's signing keys
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9002"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Add each service here when you build it, in the same way:
   #
   # identity:
   #   build: { context: ., dockerfile: services/identity/Dockerfile }
@@ -74,3 +95,4 @@ volumes:
   tracker-data:
   chat-data:
   rabbit-data:
+  tracker-keys:

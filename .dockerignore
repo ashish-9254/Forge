@@ -1,0 +1,9 @@
+.git
+.env
+**/keys-cache.json
+services/tracker/gen
+**/__pycache__
+**/.venv
+**/node_modules
+**/.gradle
+**/build
