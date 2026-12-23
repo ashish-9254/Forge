@@ -45,6 +45,14 @@ public class AuthInterceptor implements ServerInterceptor {
             IdentityServiceGrpc.getValidateTokenMethod().getFullMethodName(),
             IdentityServiceGrpc.getValidatePersonalAccessTokenMethod().getFullMethodName());
 
+    /**
+     * What a scoped token (from a personal access token) may call here. Only the member lookup that
+     * Tracker and Chat make with the caller's own token when their cache misses. Everything else in
+     * Identity needs a normal login.
+     */
+    private static final Set<String> SCOPED_METHODS = Set.of(
+            IdentityServiceGrpc.getGetMemberSummariesMethod().getFullMethodName());
+
     private final JwtService jwt;
 
     public AuthInterceptor(JwtService jwt) {
@@ -69,8 +77,11 @@ public class AuthInterceptor implements ServerInterceptor {
             }
             try {
                 JwtService.VerifiedToken token = jwt.verify(header.substring(7).trim());
+                if (token.scopes() != null && !SCOPED_METHODS.contains(method)) {
+                    return forbid(call, method, correlationId);
+                }
                 context = context.withValue(CallContext.CALLER,
-                        new CallContext.Caller(token.memberId(), token.roles()));
+                        new CallContext.Caller(token.memberId(), token.roles(), token.scopes()));
             } catch (JwtService.InvalidTokenException e) {
                 // The reason goes to the log only; the caller learns just that the token is no good.
                 return reject(call, "invalid or expired token (" + e.getMessage() + ")", method, correlationId);
@@ -84,6 +95,13 @@ public class AuthInterceptor implements ServerInterceptor {
         log.warn("rejected {} correlation_id={}: {}", method, correlationId, logReason);
         String shown = logReason.startsWith("missing") ? "missing bearer token" : "invalid or expired token";
         call.close(Status.UNAUTHENTICATED.withDescription(shown), new Metadata());
+        return new ServerCall.Listener<>() {};
+    }
+
+    private static <ReqT, RespT> ServerCall.Listener<ReqT> forbid(
+            ServerCall<ReqT, RespT> call, String method, String correlationId) {
+        log.warn("rejected {} correlation_id={}: a scoped token may not call this", method, correlationId);
+        call.close(Status.PERMISSION_DENIED.withDescription("this token is limited to the task tools"), new Metadata());
         return new ServerCall.Listener<>() {};
     }
 }

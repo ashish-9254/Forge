@@ -36,7 +36,12 @@ public class JwtService {
 
     public record IssuedToken(String token, Instant expiresAt) {}
 
-    public record VerifiedToken(String memberId, Set<String> roles, Instant expiresAt) {}
+    /** scopes is null for a normal login token (no scope limit) and lists what a personal-access-token exchange may do. */
+    public record VerifiedToken(String memberId, Set<String> roles, Set<String> scopes, Instant expiresAt) {
+        public VerifiedToken(String memberId, Set<String> roles, Instant expiresAt) {
+            this(memberId, roles, null, expiresAt);
+        }
+    }
 
     public static class InvalidTokenException extends RuntimeException {
         public InvalidTokenException(String reason) { super(reason); }
@@ -57,6 +62,11 @@ public class JwtService {
 
     /** The ttl overload exists so tests can create an already-expired token. */
     public IssuedToken issue(UUID memberId, Set<String> roles, Duration ttl) {
+        return issue(memberId, roles, null, ttl);
+    }
+
+    /** A token that carries a scopes claim is limited to those scopes. Pass null for a normal login token. */
+    public IssuedToken issue(UUID memberId, Set<String> roles, Set<String> scopes, Duration ttl) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         Instant expires = now.plus(ttl);
         try {
@@ -64,14 +74,16 @@ public class JwtService {
                     .keyID(keys.activeKid())
                     .type(JOSEObjectType.JWT)
                     .build();
-            JWTClaimsSet claims = new JWTClaimsSet.Builder()
+            JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                     .issuer(ISSUER)
                     .subject(memberId.toString())
                     .claim("roles", List.copyOf(new TreeSet<>(roles)))
                     .issueTime(Date.from(now))
-                    .expirationTime(Date.from(expires))
-                    .build();
-            SignedJWT jwt = new SignedJWT(header, claims);
+                    .expirationTime(Date.from(expires));
+            if (scopes != null) {
+                claims.claim("scopes", List.copyOf(new TreeSet<>(scopes)));
+            }
+            SignedJWT jwt = new SignedJWT(header, claims.build());
             jwt.sign(new RSASSASigner(keys.activePrivateKey()));
             return new IssuedToken(jwt.serialize(), expires);
         } catch (JOSEException e) {
@@ -102,8 +114,11 @@ public class JwtService {
                 throw new InvalidTokenException("expired");
             }
             List<String> roles = claims.getStringListClaim("roles");
+            List<String> scopes = claims.getStringListClaim("scopes");
             return new VerifiedToken(claims.getSubject(),
-                    roles == null ? Set.of() : Set.copyOf(roles), exp.toInstant());
+                    roles == null ? Set.of() : Set.copyOf(roles),
+                    scopes == null ? null : Set.copyOf(scopes),
+                    exp.toInstant());
         } catch (ParseException | JOSEException e) {
             throw new InvalidTokenException("malformed token");
         }

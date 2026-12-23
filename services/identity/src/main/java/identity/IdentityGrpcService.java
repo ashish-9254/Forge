@@ -2,15 +2,23 @@ package identity;
 
 import com.google.protobuf.Empty;
 import com.google.protobuf.Timestamp;
+import contracts.identity.CreateBotMemberRequest;
+import contracts.identity.CreateBotMemberResponse;
+import contracts.identity.CreatePatRequest;
+import contracts.identity.CreatePatResponse;
 import contracts.identity.DeactivateMemberRequest;
 import contracts.identity.GetMemberRequest;
 import contracts.identity.GetMemberSummariesRequest;
 import contracts.identity.GetMemberSummariesResponse;
 import contracts.identity.IdentityServiceGrpc;
+import contracts.identity.ListPatResponse;
 import contracts.identity.LoginRequest;
 import contracts.identity.LogoutRequest;
 import contracts.identity.Member;
+import contracts.identity.PatClaims;
+import contracts.identity.PatInfo;
 import contracts.identity.RefreshSessionRequest;
+import contracts.identity.RevokePatRequest;
 import contracts.identity.Role;
 import contracts.identity.SearchMembersRequest;
 import contracts.identity.SearchMembersResponse;
@@ -18,12 +26,15 @@ import contracts.identity.Session;
 import contracts.identity.SetRolesRequest;
 import contracts.identity.SigningKey;
 import contracts.identity.SigningKeys;
+import contracts.identity.ValidatePatRequest;
 import identity.auth.CallContext;
 import identity.auth.LoginService;
 import identity.auth.SessionService;
 import identity.member.MemberAdminService;
 import identity.member.MemberEntity;
 import identity.member.MemberService;
+import identity.token.PatService;
+import identity.token.PersonalAccessTokenStore;
 import identity.token.SigningKeyEntity;
 import identity.token.SigningKeyService;
 import io.grpc.Status;
@@ -47,14 +58,16 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
     private final SigningKeyService signingKeys;
     private final MemberService memberService;
     private final MemberAdminService memberAdmin;
+    private final PatService pats;
 
     public IdentityGrpcService(LoginService loginService, SessionService sessions, SigningKeyService signingKeys,
-                               MemberService memberService, MemberAdminService memberAdmin) {
+                               MemberService memberService, MemberAdminService memberAdmin, PatService pats) {
         this.loginService = loginService;
         this.sessions = sessions;
         this.signingKeys = signingKeys;
         this.memberService = memberService;
         this.memberAdmin = memberAdmin;
+        this.pats = pats;
     }
 
     // Methods stay thin: check access, call a service, build the reply.
@@ -146,7 +159,7 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
         responseObserver.onCompleted();
     }
 
-    /** Any logged-in caller. Unknown ids are left out; deactivated members still resolve (active = false). */
+    /** Any logged-in caller, scoped tokens included. Unknown ids are left out; deactivated members still resolve. */
     @Override
     public void getMemberSummaries(GetMemberSummariesRequest request,
                                    StreamObserver<GetMemberSummariesResponse> responseObserver) {
@@ -230,17 +243,118 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
         }
     }
 
+    /** Mentors and Admins, with a normal login. The token is returned once, here. */
+    @Override
+    public void createPersonalAccessToken(CreatePatRequest request, StreamObserver<CreatePatResponse> responseObserver) {
+        if (!requireMentorOrAdmin(responseObserver, "create personal access tokens")) return;
+        try {
+            PatService.Created created = pats.create(callerId(), request.getName(),
+                    new LinkedHashSet<>(request.getScopesList()), request.getExpiresInDays());
+            responseObserver.onNext(CreatePatResponse.newBuilder()
+                    .setId(created.pat().id().toString()).setToken(created.token()).build());
+            responseObserver.onCompleted();
+        } catch (RuntimeException e) {
+            responseObserver.onError(toStatus(e));
+        }
+    }
+
+    /** Mentors and Admins: their own tokens only, newest first, without the secret. */
+    @Override
+    public void listPersonalAccessTokens(Empty request, StreamObserver<ListPatResponse> responseObserver) {
+        if (!requireMentorOrAdmin(responseObserver, "manage personal access tokens")) return;
+        ListPatResponse.Builder reply = ListPatResponse.newBuilder();
+        for (PersonalAccessTokenStore.Pat pat : pats.list(callerId())) {
+            PatInfo.Builder info = PatInfo.newBuilder()
+                    .setId(pat.id().toString()).setName(pat.name())
+                    .addAllScopes(new java.util.TreeSet<>(pat.scopes()))
+                    .setExpiresAt(toTimestamp(pat.expiresAt()));
+            if (pat.revokedAt() != null) info.setRevokedAt(toTimestamp(pat.revokedAt()));
+            if (pat.lastUsedAt() != null) info.setLastUsedAt(toTimestamp(pat.lastUsedAt()));
+            reply.addTokens(info);
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    /** Mentors and Admins, for their own tokens. Someone else's token looks like a missing one. */
+    @Override
+    public void revokePersonalAccessToken(RevokePatRequest request, StreamObserver<Empty> responseObserver) {
+        if (!requireMentorOrAdmin(responseObserver, "manage personal access tokens")) return;
+        UUID id = parseUuid(request.getId());
+        if (id == null) {
+            responseObserver.onError(invalid("id must be a UUID"));
+            return;
+        }
+        try {
+            pats.revoke(callerId(), id);
+            responseObserver.onNext(Empty.getDefaultInstance());
+            responseObserver.onCompleted();
+        } catch (RuntimeException e) {
+            responseObserver.onError(toStatus(e));
+        }
+    }
+
+    /**
+     * Public: the personal access token is the credential. Trades it for a short-lived signed token
+     * that carries the owner's roles and the token's scopes. Every failure gets the same answer.
+     */
+    @Override
+    public void validatePersonalAccessToken(ValidatePatRequest request, StreamObserver<PatClaims> responseObserver) {
+        try {
+            PatService.Exchange exchange = pats.exchange(request.getToken());
+            PatClaims.Builder reply = PatClaims.newBuilder()
+                    .setMemberId(exchange.member().getId().toString())
+                    .addAllScopes(new java.util.TreeSet<>(exchange.scopes()))
+                    .setAccessToken(exchange.accessToken().token())
+                    .setAccessExpiresAt(toTimestamp(exchange.accessToken().expiresAt()));
+            for (String role : new java.util.TreeSet<>(exchange.member().getRoles())) {
+                reply.addRoles(roleProto(role));
+            }
+            responseObserver.onNext(reply.build());
+            responseObserver.onCompleted();
+        } catch (PatService.InvalidTokenException e) {
+            responseObserver.onError(Status.UNAUTHENTICATED
+                    .withDescription("invalid personal access token").asRuntimeException());
+        }
+    }
+
+    /** Admins only. Makes an agent: a bot member with no roles, and its first token, shown once. */
+    @Override
+    public void createBotMember(CreateBotMemberRequest request, StreamObserver<CreateBotMemberResponse> responseObserver) {
+        if (!requireAdmin(responseObserver, "create agents")) return;
+        try {
+            PatService.CreatedBot created = pats.createBot(request.getName(),
+                    new LinkedHashSet<>(request.getScopesList()), request.getExpiresInDays());
+            responseObserver.onNext(CreateBotMemberResponse.newBuilder()
+                    .setMember(MemberService.toSummary(created.member()))
+                    .setToken(created.token()).build());
+            responseObserver.onCompleted();
+        } catch (RuntimeException e) {
+            responseObserver.onError(toStatus(e));
+        }
+    }
+
+    private static UUID callerId() {
+        return UUID.fromString(CallContext.caller().memberId());
+    }
+
     private static boolean requireAdmin(StreamObserver<?> observer, String what) {
         if (CallContext.caller().isAdmin()) return true;
         observer.onError(Status.PERMISSION_DENIED.withDescription("only admins can " + what).asRuntimeException());
         return false;
     }
 
+    private static boolean requireMentorOrAdmin(StreamObserver<?> observer, String what) {
+        if (CallContext.caller().isMentorOrAdmin()) return true;
+        observer.onError(Status.PERMISSION_DENIED.withDescription("only mentors and admins can " + what).asRuntimeException());
+        return false;
+    }
+
     private static StatusRuntimeException toStatus(RuntimeException e) {
-        if (e instanceof MemberAdminService.NotFoundException) {
+        if (e instanceof MemberAdminService.NotFoundException || e instanceof PatService.NotFoundException) {
             return Status.NOT_FOUND.withDescription(e.getMessage()).asRuntimeException();
         }
-        if (e instanceof MemberAdminService.InvalidException) {
+        if (e instanceof MemberAdminService.InvalidException || e instanceof PatService.InvalidException) {
             return invalid(e.getMessage());
         }
         if (e instanceof MemberAdminService.RuleException) {
@@ -256,6 +370,15 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
             case ROLE_MENTOR -> "mentor";
             case ROLE_DEVELOPER -> "developer";
             default -> null;
+        };
+    }
+
+    private static Role roleProto(String role) {
+        return switch (role) {
+            case "admin" -> Role.ROLE_ADMIN;
+            case "mentor" -> Role.ROLE_MENTOR;
+            case "developer" -> Role.ROLE_DEVELOPER;
+            default -> Role.ROLE_UNSPECIFIED;
         };
     }
 
