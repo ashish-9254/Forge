@@ -60,19 +60,44 @@ services:
       timeout: 5s
       retries: 10
 
+  # Identity. Stop `./gradlew bootRun` before starting it: both use port 9001.
+  # Do not change SIGNING_KEY_SECRET once keys exist: the stored private key could no longer be read.
+  identity:
+    build: { context: ., dockerfile: services/identity/Dockerfile }
+    environment:
+      DB_URL: jdbc:postgresql://identity-db:5432/identity
+      DB_USER: ${DB_USER:-forge}
+      DB_PASSWORD: ${DB_PASSWORD:-forge}
+      RABBIT_HOST: rabbitmq
+      RABBIT_USER: ${RABBIT_USER:-forge}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-forge}
+      SIGNING_KEY_SECRET: ${SIGNING_KEY_SECRET:-dev-only-change-me}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-admin12345}
+    depends_on:
+      identity-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    ports: ["9001:9001"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/9001'"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
   # Tracker. Stop `go run .` before starting it: both use port 9002 and the queue tracker.q.
-  # Identity is not in compose yet, so Tracker reaches the one running on this machine.
+  # To use an Identity running on this machine instead, set IDENTITY_ADDR=host.docker.internal:9001 in .env.
   tracker:
     build: { context: ., dockerfile: services/tracker/Dockerfile }
     environment:
       DB_URL: postgres://${DB_USER:-forge}:${DB_PASSWORD:-forge}@tracker-db:5432/tracker
       RABBIT_URL: amqp://${RABBIT_USER:-forge}:${RABBIT_PASSWORD:-forge}@rabbitmq:5672/
-      IDENTITY_ADDR: ${IDENTITY_ADDR:-host.docker.internal:9001}
+      IDENTITY_ADDR: ${IDENTITY_ADDR:-identity:9001}
       GATEWAY_SECRET: ${GATEWAY_SECRET:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       tracker-db: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
+      identity: { condition: service_healthy }
     ports: ["9002:9002"]
     volumes: ["tracker-keys:/data"]    # the cache of Identity's signing keys
     healthcheck:
@@ -81,14 +106,7 @@ services:
       timeout: 3s
       retries: 10
 
-  # Add each service here when you build it, in the same way:
-  #
-  # identity:
-  #   build: { context: ., dockerfile: services/identity/Dockerfile }
-  #   depends_on:
-  #     identity-db: { condition: service_healthy }
-  #     rabbitmq: { condition: service_healthy }
-  #   ports: ["9001:9001"]
+  # Add each service here when you build it, in the same way.
 
 volumes:
   identity-data:

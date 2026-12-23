@@ -2,6 +2,7 @@ package identity;
 
 import com.google.protobuf.Empty;
 import com.google.protobuf.Timestamp;
+import contracts.identity.Claims;
 import contracts.identity.CreateBotMemberRequest;
 import contracts.identity.CreateBotMemberResponse;
 import contracts.identity.CreatePatRequest;
@@ -27,6 +28,7 @@ import contracts.identity.SetRolesRequest;
 import contracts.identity.SigningKey;
 import contracts.identity.SigningKeys;
 import contracts.identity.ValidatePatRequest;
+import contracts.identity.ValidateTokenRequest;
 import identity.auth.CallContext;
 import identity.auth.LoginService;
 import identity.auth.SessionService;
@@ -37,6 +39,7 @@ import identity.token.PatService;
 import identity.token.PersonalAccessTokenStore;
 import identity.token.SigningKeyEntity;
 import identity.token.SigningKeyService;
+import identity.token.TokenValidationService;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
@@ -59,15 +62,18 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
     private final MemberService memberService;
     private final MemberAdminService memberAdmin;
     private final PatService pats;
+    private final TokenValidationService tokenValidation;
 
     public IdentityGrpcService(LoginService loginService, SessionService sessions, SigningKeyService signingKeys,
-                               MemberService memberService, MemberAdminService memberAdmin, PatService pats) {
+                               MemberService memberService, MemberAdminService memberAdmin, PatService pats,
+                               TokenValidationService tokenValidation) {
         this.loginService = loginService;
         this.sessions = sessions;
         this.signingKeys = signingKeys;
         this.memberService = memberService;
         this.memberAdmin = memberAdmin;
         this.pats = pats;
+        this.tokenValidation = tokenValidation;
     }
 
     // Methods stay thin: check access, call a service, build the reply.
@@ -132,6 +138,29 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
+    }
+
+    /**
+     * Public: the token in the request is the credential. A fallback for services that want the
+     * member checked on the server: the member must be active, and the roles are the current ones.
+     * A scoped token is refused here (use ValidatePersonalAccessToken).
+     */
+    @Override
+    public void validateToken(ValidateTokenRequest request, StreamObserver<Claims> responseObserver) {
+        try {
+            TokenValidationService.Validated validated = tokenValidation.validate(request.getToken());
+            Claims.Builder reply = Claims.newBuilder()
+                    .setMemberId(validated.member().getId().toString())
+                    .setExpiresAt(toTimestamp(validated.expiresAt()));
+            for (String role : new java.util.TreeSet<>(validated.member().getRoles())) {
+                reply.addRoles(roleProto(role));
+            }
+            responseObserver.onNext(reply.build());
+            responseObserver.onCompleted();
+        } catch (TokenValidationService.InvalidTokenException e) {
+            responseObserver.onError(Status.UNAUTHENTICATED
+                    .withDescription("invalid or expired token").asRuntimeException());
+        }
     }
 
     /** The member themself, or a Mentor/Admin. Email and Channel i id only for the member or an Admin. */
