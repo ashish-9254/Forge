@@ -58,6 +58,8 @@ public class MemberEntity {
     }
 
     public void grantRole(String role) { roles.add(role); }
+    public void deactivate() { active = false; touch(); }
+    public void replaceRoles(Set<String> next) { roles.clear(); roles.addAll(next); touch(); }
 
     public UUID getId() { return id; }
     public String getKind() { return kind; }

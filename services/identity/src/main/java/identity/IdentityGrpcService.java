@@ -2,17 +2,26 @@ package identity;
 
 import com.google.protobuf.Empty;
 import com.google.protobuf.Timestamp;
+import contracts.identity.DeactivateMemberRequest;
 import contracts.identity.GetMemberRequest;
 import contracts.identity.GetMemberSummariesRequest;
 import contracts.identity.GetMemberSummariesResponse;
 import contracts.identity.IdentityServiceGrpc;
 import contracts.identity.LoginRequest;
+import contracts.identity.LogoutRequest;
 import contracts.identity.Member;
+import contracts.identity.RefreshSessionRequest;
+import contracts.identity.Role;
+import contracts.identity.SearchMembersRequest;
+import contracts.identity.SearchMembersResponse;
 import contracts.identity.Session;
+import contracts.identity.SetRolesRequest;
 import contracts.identity.SigningKey;
 import contracts.identity.SigningKeys;
 import identity.auth.CallContext;
 import identity.auth.LoginService;
+import identity.auth.SessionService;
+import identity.member.MemberAdminService;
 import identity.member.MemberEntity;
 import identity.member.MemberService;
 import identity.token.SigningKeyEntity;
@@ -34,14 +43,18 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
     private static final int MAX_SUMMARY_IDS = 200;
 
     private final LoginService loginService;
+    private final SessionService sessions;
     private final SigningKeyService signingKeys;
     private final MemberService memberService;
+    private final MemberAdminService memberAdmin;
 
-    public IdentityGrpcService(LoginService loginService, SigningKeyService signingKeys,
-                               MemberService memberService) {
+    public IdentityGrpcService(LoginService loginService, SessionService sessions, SigningKeyService signingKeys,
+                               MemberService memberService, MemberAdminService memberAdmin) {
         this.loginService = loginService;
+        this.sessions = sessions;
         this.signingKeys = signingKeys;
         this.memberService = memberService;
+        this.memberAdmin = memberAdmin;
     }
 
     // Methods stay thin: check access, call a service, build the reply.
@@ -51,8 +64,10 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
     public void login(LoginRequest request, StreamObserver<Session> responseObserver) {
         try {
             LoginService.LoginResult result = loginService.login(request.getEmail(), request.getPassword());
+            String refreshToken = sessions.newRefreshToken(result.member());
             responseObserver.onNext(Session.newBuilder()
                     .setAccessToken(result.accessToken().token())
+                    .setRefreshToken(refreshToken)
                     .setAccessExpiresAt(toTimestamp(result.accessToken().expiresAt()))
                     .setMember(MemberService.toSummary(result.member()))
                     .build());
@@ -60,6 +75,36 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
         } catch (LoginService.InvalidCredentialsException e) {
             responseObserver.onError(Status.UNAUTHENTICATED
                     .withDescription("invalid email or password").asRuntimeException());
+        }
+    }
+
+    /** Public: the refresh token is the credential. It is used up, and a new one comes back with the session. */
+    @Override
+    public void refreshSession(RefreshSessionRequest request, StreamObserver<Session> responseObserver) {
+        try {
+            SessionService.Session session = sessions.refresh(request.getRefreshToken());
+            responseObserver.onNext(Session.newBuilder()
+                    .setAccessToken(session.accessToken().token())
+                    .setRefreshToken(session.refreshToken())
+                    .setAccessExpiresAt(toTimestamp(session.accessToken().expiresAt()))
+                    .setMember(MemberService.toSummary(session.member()))
+                    .build());
+            responseObserver.onCompleted();
+        } catch (SessionService.InvalidRefreshTokenException e) {
+            responseObserver.onError(Status.UNAUTHENTICATED
+                    .withDescription("invalid or expired refresh token").asRuntimeException());
+        }
+    }
+
+    /** Any logged-in member, for their own refresh token. */
+    @Override
+    public void logout(LogoutRequest request, StreamObserver<Empty> responseObserver) {
+        try {
+            sessions.logout(CallContext.caller().memberId(), request.getRefreshToken());
+            responseObserver.onNext(Empty.getDefaultInstance());
+            responseObserver.onCompleted();
+        } catch (SessionService.InvalidRefreshTokenException e) {
+            responseObserver.onError(invalid("invalid refresh token"));
         }
     }
 
@@ -124,6 +169,94 @@ public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImpl
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
+    }
+
+    /** Any logged-in caller. Active human members only, summaries only, so no email is ever shown. */
+    @Override
+    public void searchMembers(SearchMembersRequest request, StreamObserver<SearchMembersResponse> responseObserver) {
+        String role = request.getRole() == Role.ROLE_UNSPECIFIED ? null : roleName(request.getRole());
+        if (request.getRole() != Role.ROLE_UNSPECIFIED && role == null) {
+            responseObserver.onError(invalid("role must be admin, mentor or developer"));
+            return;
+        }
+        SearchMembersResponse.Builder reply = SearchMembersResponse.newBuilder();
+        for (MemberEntity member : memberAdmin.search(request.getQuery(), role, request.getLimit())) {
+            reply.addMembers(MemberService.toSummary(member));
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    /** Admins only. Replaces the member's whole set of platform roles. */
+    @Override
+    public void setRoles(SetRolesRequest request, StreamObserver<Member> responseObserver) {
+        if (!requireAdmin(responseObserver, "change roles")) return;
+        UUID id = parseUuid(request.getMemberId());
+        if (id == null) {
+            responseObserver.onError(invalid("member_id must be a UUID"));
+            return;
+        }
+        Set<String> roles = new LinkedHashSet<>();
+        for (Role role : request.getRolesList()) {
+            String name = roleName(role);
+            if (name == null) {
+                responseObserver.onError(invalid("every role must be admin, mentor or developer"));
+                return;
+            }
+            roles.add(name);
+        }
+        try {
+            responseObserver.onNext(MemberService.toMember(memberAdmin.setRoles(id, roles), true));
+            responseObserver.onCompleted();
+        } catch (RuntimeException e) {
+            responseObserver.onError(toStatus(e));
+        }
+    }
+
+    /** Admins only. A member who is already inactive is returned as they are. */
+    @Override
+    public void deactivateMember(DeactivateMemberRequest request, StreamObserver<Member> responseObserver) {
+        if (!requireAdmin(responseObserver, "deactivate members")) return;
+        UUID id = parseUuid(request.getMemberId());
+        if (id == null) {
+            responseObserver.onError(invalid("member_id must be a UUID"));
+            return;
+        }
+        try {
+            responseObserver.onNext(MemberService.toMember(memberAdmin.deactivate(id), true));
+            responseObserver.onCompleted();
+        } catch (RuntimeException e) {
+            responseObserver.onError(toStatus(e));
+        }
+    }
+
+    private static boolean requireAdmin(StreamObserver<?> observer, String what) {
+        if (CallContext.caller().isAdmin()) return true;
+        observer.onError(Status.PERMISSION_DENIED.withDescription("only admins can " + what).asRuntimeException());
+        return false;
+    }
+
+    private static StatusRuntimeException toStatus(RuntimeException e) {
+        if (e instanceof MemberAdminService.NotFoundException) {
+            return Status.NOT_FOUND.withDescription(e.getMessage()).asRuntimeException();
+        }
+        if (e instanceof MemberAdminService.InvalidException) {
+            return invalid(e.getMessage());
+        }
+        if (e instanceof MemberAdminService.RuleException) {
+            return Status.FAILED_PRECONDITION.withDescription(e.getMessage()).asRuntimeException();
+        }
+        throw e;
+    }
+
+    /** Null for ROLE_UNSPECIFIED and for a role this build does not know. */
+    private static String roleName(Role role) {
+        return switch (role) {
+            case ROLE_ADMIN -> "admin";
+            case ROLE_MENTOR -> "mentor";
+            case ROLE_DEVELOPER -> "developer";
+            default -> null;
+        };
     }
 
     private static UUID parseUuid(String value) {

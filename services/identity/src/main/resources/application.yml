@@ -35,3 +35,4 @@ signing:
 
 token:
   access-ttl-minutes: 15
+  refresh-ttl-days: 7
