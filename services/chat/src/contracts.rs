@@ -1,0 +1,11 @@
+//! Types generated from contracts/proto. The module names must match the proto packages.
+
+#![allow(dead_code, clippy::all)]
+
+pub mod identity {
+    include!(concat!(env!("OUT_DIR"), "/identity.rs"));
+}
+
+pub mod events {
+    include!(concat!(env!("OUT_DIR"), "/events.rs"));
+}
