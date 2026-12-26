@@ -9,3 +9,7 @@ pub mod identity {
 pub mod events {
     include!(concat!(env!("OUT_DIR"), "/events.rs"));
 }
+
+pub mod chat {
+    include!(concat!(env!("OUT_DIR"), "/chat.rs"));
+}

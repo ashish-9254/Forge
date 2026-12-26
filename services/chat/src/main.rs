@@ -1,10 +1,19 @@
+mod api;
+mod auth;
 mod config;
 mod consumer;
 mod contracts;
 mod handler;
+mod identity;
+mod queries;
 mod store;
 
+use std::sync::Arc;
+
 use sqlx::postgres::PgPoolOptions;
+use tonic::transport::Server;
+
+use crate::contracts::chat::chat_service_server::ChatServiceServer;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -16,11 +25,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&config.db_url)
         .await?;
     sqlx::migrate!().run(&pool).await?;
-    tracing::info!("chat started");
+
+    let identity = identity::Identity::new(&config.identity_addr)?;
+    let keys = Arc::new(auth::Keys::new(identity.clone(), config.keys_file));
+    keys.load().await;
+
+    let api = api::Api {
+        pool: pool.clone(),
+        keys,
+        identity,
+    };
+    let addr = format!("0.0.0.0:{}", config.grpc_port).parse()?;
+    let server = Server::builder()
+        .add_service(ChatServiceServer::new(api))
+        .serve_with_shutdown(addr, async {
+            let _ = tokio::signal::ctrl_c().await;
+        });
+    tracing::info!(%addr, "chat started");
 
     tokio::select! {
         () = consumer::run(config.rabbit_url, pool) => {}
-        result = tokio::signal::ctrl_c() => result?,
+        result = server => result?,
     }
     tracing::info!("chat stopped");
     Ok(())

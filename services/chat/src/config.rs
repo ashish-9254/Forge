@@ -3,6 +3,9 @@
 pub struct Config {
     pub db_url: String,
     pub rabbit_url: String,
+    pub identity_addr: String,
+    pub grpc_port: String,
+    pub keys_file: String,
 }
 
 impl Config {
@@ -10,6 +13,9 @@ impl Config {
         Self {
             db_url: var("DB_URL", "postgres://forge:forge@localhost:5443/chat"),
             rabbit_url: var("RABBIT_URL", "amqp://forge:forge@localhost:5672/%2f"),
+            identity_addr: var("IDENTITY_ADDR", "localhost:9001"),
+            grpc_port: var("GRPC_PORT", "9003"),
+            keys_file: var("KEYS_FILE", "keys-cache.json"),
         }
     }
 }
