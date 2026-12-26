@@ -4,6 +4,7 @@ mod config;
 mod consumer;
 mod contracts;
 mod handler;
+mod hub;
 mod identity;
 mod queries;
 mod store;
@@ -11,6 +12,7 @@ mod store;
 use std::sync::Arc;
 
 use sqlx::postgres::PgPoolOptions;
+use tokio::net::TcpListener;
 use tonic::transport::Server;
 
 use crate::contracts::chat::chat_service_server::ChatServiceServer;
@@ -30,22 +32,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let keys = Arc::new(auth::Keys::new(identity.clone(), config.keys_file));
     keys.load().await;
 
-    let api = api::Api {
+    let api = Arc::new(api::Api {
         pool: pool.clone(),
         keys,
         identity,
-    };
+    });
     let addr = format!("0.0.0.0:{}", config.grpc_port).parse()?;
-    let server = Server::builder()
-        .add_service(ChatServiceServer::new(api))
+    let grpc = Server::builder()
+        .add_service(ChatServiceServer::from_arc(api.clone()))
         .serve_with_shutdown(addr, async {
             let _ = tokio::signal::ctrl_c().await;
         });
-    tracing::info!(%addr, "chat started");
+
+    let listener = TcpListener::bind(format!("0.0.0.0:{}", config.ws_port)).await?;
+    let sockets = api::socket::router(api, Arc::new(hub::Hub::default()));
+    tracing::info!(grpc = %addr, websocket = %listener.local_addr()?, "chat started");
 
     tokio::select! {
         () = consumer::run(config.rabbit_url, pool) => {}
-        result = server => result?,
+        result = grpc => result?,
+        result = axum::serve(listener, sockets) => result?,
     }
     tracing::info!("chat stopped");
     Ok(())

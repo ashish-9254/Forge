@@ -4,6 +4,7 @@
 
 pub mod identity {
     include!(concat!(env!("OUT_DIR"), "/identity.rs"));
+    include!(concat!(env!("OUT_DIR"), "/identity.serde.rs"));
 }
 
 pub mod events {
@@ -12,4 +13,5 @@ pub mod events {
 
 pub mod chat {
     include!(concat!(env!("OUT_DIR"), "/chat.rs"));
+    include!(concat!(env!("OUT_DIR"), "/chat.serde.rs"));
 }

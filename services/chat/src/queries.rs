@@ -8,6 +8,8 @@ use uuid::Uuid;
 
 use crate::contracts::identity::{MemberKind, MemberSummary};
 
+pub mod writes;
+
 #[derive(FromRow)]
 pub struct ChannelRow {
     pub id: Uuid,

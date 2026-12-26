@@ -5,6 +5,7 @@ pub struct Config {
     pub rabbit_url: String,
     pub identity_addr: String,
     pub grpc_port: String,
+    pub ws_port: String,
     pub keys_file: String,
 }
 
@@ -15,6 +16,7 @@ impl Config {
             rabbit_url: var("RABBIT_URL", "amqp://forge:forge@localhost:5672/%2f"),
             identity_addr: var("IDENTITY_ADDR", "localhost:9001"),
             grpc_port: var("GRPC_PORT", "9003"),
+            ws_port: var("WS_PORT", "8081"),
             keys_file: var("KEYS_FILE", "keys-cache.json"),
         }
     }

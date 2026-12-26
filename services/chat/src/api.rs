@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use prost_types::Timestamp;
+use pbjson_types::Timestamp;
 use sqlx::{PgConnection, PgPool};
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
@@ -15,6 +15,8 @@ use crate::contracts::chat::get_channel_request::By;
 use crate::contracts::chat::*;
 use crate::identity::Identity;
 use crate::queries::{self, ChannelRow, Filter, MessageRow};
+
+pub mod socket;
 
 pub struct Api {
     pub pool: PgPool,
