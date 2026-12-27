@@ -8,6 +8,7 @@ mod hub;
 mod identity;
 mod queries;
 mod store;
+mod tracker;
 
 use std::sync::Arc;
 
@@ -32,10 +33,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let keys = Arc::new(auth::Keys::new(identity.clone(), config.keys_file));
     keys.load().await;
 
+    let tracker = tracker::Tracker::new(&config.tracker_addr)?;
+    let hub = Arc::new(hub::Hub::default());
     let api = Arc::new(api::Api {
         pool: pool.clone(),
         keys,
         identity,
+        tracker,
+        hub: hub.clone(),
     });
     let addr = format!("0.0.0.0:{}", config.grpc_port).parse()?;
     let grpc = Server::builder()
@@ -45,7 +50,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
 
     let listener = TcpListener::bind(format!("0.0.0.0:{}", config.ws_port)).await?;
-    let hub = Arc::new(hub::Hub::default());
     let sockets = api::socket::router(api, hub.clone());
     tracing::info!(grpc = %addr, websocket = %listener.local_addr()?, "chat started");
 

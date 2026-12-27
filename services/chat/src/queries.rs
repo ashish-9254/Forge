@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::contracts::identity::{MemberKind, MemberSummary};
 
 pub mod events;
+pub mod extras;
 pub mod presence;
 pub mod writes;
 

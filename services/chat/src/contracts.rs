@@ -7,6 +7,14 @@ pub mod identity {
     include!(concat!(env!("OUT_DIR"), "/identity.serde.rs"));
 }
 
+pub mod common {
+    include!(concat!(env!("OUT_DIR"), "/common.rs"));
+}
+
+pub mod tracker {
+    include!(concat!(env!("OUT_DIR"), "/tracker.rs"));
+}
+
 pub mod events {
     include!(concat!(env!("OUT_DIR"), "/events.rs"));
 }

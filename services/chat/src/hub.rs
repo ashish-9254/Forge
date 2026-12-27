@@ -22,6 +22,8 @@ struct State {
     connections: HashMap<u64, (Uuid, mpsc::Sender<ServerFrame>)>,
     /// Stays set for a short while after the last connection closes, so a reload is silent.
     online: HashSet<Uuid>,
+    /// When members who have gone offline were last here, since this instance started.
+    last_seen: HashMap<Uuid, Timestamp>,
     /// (member, channel) to the number of the latest "typing" frame.
     typing: HashMap<(Uuid, Uuid), u64>,
 }
@@ -76,7 +78,7 @@ impl Hub {
             return;
         }
         for viewer in viewers {
-            state.send(*viewer, presence(member, PresenceStatus::Online));
+            state.send(*viewer, frame(member, PresenceStatus::Online, None));
         }
     }
 
@@ -86,8 +88,25 @@ impl Hub {
         if state.connected(member) || !state.online.remove(&member) {
             return;
         }
+        let seen = now();
+        state.last_seen.insert(member, seen);
         for viewer in viewers {
-            state.send(*viewer, presence(member, PresenceStatus::Offline));
+            state.send(*viewer, frame(member, PresenceStatus::Offline, Some(seen)));
+        }
+    }
+
+    /// Whether a member is online, and if not, when they were last seen.
+    pub fn presence(&self, member: Uuid) -> Presence {
+        let state = self.lock();
+        let online = state.online.contains(&member);
+        Presence {
+            member_id: member.to_string(),
+            status: if online {
+                PresenceStatus::Online
+            } else {
+                PresenceStatus::Offline
+            } as i32,
+            last_seen: state.last_seen.get(&member).copied().filter(|_| !online),
         }
     }
 
@@ -123,17 +142,17 @@ impl Hub {
     }
 }
 
-/// An offline frame carries the moment the member was last seen.
-fn presence(member: Uuid, status: PresenceStatus) -> Frame {
-    let last_seen = (status == PresenceStatus::Offline).then(|| {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        Timestamp {
-            seconds: now.as_secs() as i64,
-            nanos: now.subsec_nanos() as i32,
-        }
-    });
+fn now() -> Timestamp {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    Timestamp {
+        seconds: now.as_secs() as i64,
+        nanos: now.subsec_nanos() as i32,
+    }
+}
+
+fn frame(member: Uuid, status: PresenceStatus, last_seen: Option<Timestamp>) -> Frame {
     Frame::Presence(PresenceChanged {
         presence: Some(Presence {
             member_id: member.to_string(),
@@ -187,6 +206,8 @@ mod tests {
         hub.announce_offline(aman, &[riya]);
         assert!(riya_frames.try_recv().is_ok());
         assert!(riya_frames.try_recv().is_err());
+        assert!(hub.presence(aman).last_seen.is_some());
+        assert_eq!(hub.presence(riya).status(), PresenceStatus::Online);
     }
 
     #[test]

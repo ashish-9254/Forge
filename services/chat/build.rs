@@ -11,11 +11,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "events/events.proto",
         "identity/identity.proto",
         "chat/chat.proto",
+        "tracker/tracker.proto",
     ];
     let fds = protox::compile(protos, [root])?;
     let descriptors = fds.encode_to_vec();
     tonic_prost_build::configure()
         .extern_path(".google.protobuf.Timestamp", "::pbjson_types::Timestamp")
+        .extern_path(".google.protobuf.Struct", "::pbjson_types::Struct")
         .compile_fds(fds)?;
     pbjson_build::Builder::new()
         .register_descriptors(&descriptors)?

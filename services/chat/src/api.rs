@@ -1,5 +1,5 @@
-//! The gRPC calls. Every one starts with `caller`, and a channel the caller cannot see gives
-//! the same NotFound as one that does not exist.
+//! The gRPC calls. Every one starts with `caller` (PostBotMessage with `authenticate`), and a
+//! channel the caller cannot see gives the same NotFound as one that does not exist.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -12,10 +12,15 @@ use uuid::Uuid;
 use crate::auth::{Caller, Keys};
 use crate::contracts::chat::chat_service_server::ChatService;
 use crate::contracts::chat::get_channel_request::By;
+use crate::contracts::chat::server_frame::Frame;
 use crate::contracts::chat::*;
+use crate::hub::Hub;
 use crate::identity::Identity;
 use crate::queries::{self, ChannelRow, Filter, MessageRow};
+use crate::tracker::Tracker;
 
+mod bot;
+mod links;
 pub mod push;
 pub mod socket;
 
@@ -23,6 +28,8 @@ pub struct Api {
     pub pool: PgPool,
     pub keys: Arc<Keys>,
     pub identity: Identity,
+    pub tracker: Tracker,
+    pub hub: Arc<Hub>,
 }
 
 /// The verified caller, with what is needed to call Identity on their behalf.
@@ -33,7 +40,26 @@ struct Session {
 }
 
 impl Api {
+    /// A normal login of someone not known to be deactivated.
     async fn caller<T>(&self, request: &Request<T>) -> Result<Session, Status> {
+        let session = self.authenticate(request).await?;
+        session.who.require_login()?;
+
+        let mut db = self.db().await?;
+        let cached = queries::members(&mut db, &[session.who.member_id])
+            .await
+            .map_err(internal)?;
+        if cached
+            .get(&session.who.member_id)
+            .is_some_and(|m| !m.active)
+        {
+            return Err(Status::permission_denied("this account is deactivated"));
+        }
+        Ok(session)
+    }
+
+    /// Any valid token, scoped or not.
+    async fn authenticate<T>(&self, request: &Request<T>) -> Result<Session, Status> {
         let header = |name| request.metadata().get(name).and_then(|v| v.to_str().ok());
         // A caller-supplied id ends up in logs, so only a safe shape is accepted.
         let correlation_id = header("x-correlation-id")
@@ -50,15 +76,6 @@ impl Api {
             .map(|(_, token)| token.trim().to_string())
             .ok_or_else(|| Status::unauthenticated("missing bearer token"))?;
         let who = self.keys.verify(&token).await?;
-        who.require_login()?;
-
-        let mut db = self.db().await?;
-        let cached = queries::members(&mut db, &[who.member_id])
-            .await
-            .map_err(internal)?;
-        if cached.get(&who.member_id).is_some_and(|m| !m.active) {
-            return Err(Status::permission_denied("this account is deactivated"));
-        }
         Ok(Session {
             who,
             token,
@@ -115,7 +132,7 @@ impl Api {
         // A deleted message shows neither its mentions nor its links.
         let live: Vec<Uuid> = rows.iter().filter(|r| !r.deleted).map(|r| r.id).collect();
         let mentions = queries::mentions(db, &live).await.map_err(internal)?;
-        let links = queries::task_links(db, &live).await.map_err(internal)?;
+        let mut links = self.task_links(db, session, &rows).await?;
 
         let ids: HashSet<Uuid> = rows
             .iter()
@@ -146,14 +163,7 @@ impl Api {
                     .filter(|m| m.0 == row.id)
                     .map(|m| person(&people, m.1))
                     .collect(),
-                task_links: links
-                    .iter()
-                    .filter(|l| l.0 == row.id)
-                    .map(|l| TaskLink {
-                        key: l.1.clone(),
-                        task_id: l.2.map(|id| id.to_string()).unwrap_or_default(),
-                    })
-                    .collect(),
+                task_links: links.remove(&row.id).unwrap_or_default(),
                 created_at: Some(timestamp(row.created_us)),
                 edited_at: row.edited_us.map(timestamp),
                 deleted: row.deleted,
@@ -256,13 +266,23 @@ impl ChatService for Api {
             .map_err(internal)?;
         tx.commit().await.map_err(internal)?;
 
-        let filter = Filter {
+        let filter = || Filter {
             id: Some(id),
             ..Default::default()
         };
-        Ok(Response::new(
-            self.one_channel(&mut db, &session, filter).await?,
-        ))
+        let channel = self.one_channel(&mut db, &session, filter()).await?;
+
+        // Show the other person the DM and, both ways, who is online.
+        let mut theirs = queries::channels(&mut db, peer, filter())
+            .await
+            .map_err(internal)?;
+        if let Some(row) = theirs.pop() {
+            let update = to_channel(row, Some(person(&people, me)));
+            self.hub.send(peer, Frame::ChannelUpdated(update));
+        }
+        self.hub.announce_online(me, &[peer]);
+        self.hub.announce_online(peer, &[me]);
+        Ok(Response::new(channel))
     }
 
     async fn join_channel(
@@ -364,16 +384,25 @@ impl ChatService for Api {
 
     async fn get_presence(
         &self,
-        _: Request<GetPresenceRequest>,
+        request: Request<GetPresenceRequest>,
     ) -> Result<Response<GetPresenceResponse>, Status> {
-        Err(Status::unimplemented("presence is not built yet"))
+        self.caller(&request).await?;
+        let ids = request.into_inner().member_ids;
+        if ids.len() > 200 {
+            return Err(Status::invalid_argument("at most 200 members at a time"));
+        }
+        let presence = ids
+            .iter()
+            .map(|id| Ok(self.hub.presence(parse(id)?)))
+            .collect::<Result<_, Status>>()?;
+        Ok(Response::new(GetPresenceResponse { presence }))
     }
 
     async fn post_bot_message(
         &self,
-        _: Request<PostBotMessageRequest>,
+        request: Request<PostBotMessageRequest>,
     ) -> Result<Response<Message>, Status> {
-        Err(Status::unimplemented("bot messages are not built yet"))
+        self.bot_post(request).await
     }
 }
 
