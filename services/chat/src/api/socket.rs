@@ -19,6 +19,7 @@ use super::{Api, Session, internal, parse};
 use crate::contracts::chat::client_frame::Frame as In;
 use crate::contracts::chat::server_frame::Frame as Out;
 use crate::contracts::chat::*;
+use crate::contracts::identity::MemberSummary;
 use crate::hub::Hub;
 use crate::queries::writes::{self, Refused};
 use crate::queries::{self, Filter};
@@ -28,6 +29,10 @@ const AUTH_WAIT: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_secs(60);
 const MAX_FRAME: usize = 64 * 1024;
 const MAX_BODY: usize = 4000;
+/// Someone is shown offline this long after their last connection closes.
+const OFFLINE_AFTER: Duration = Duration::from_secs(3);
+/// Typing ends this long after the last frame that said so.
+const TYPING_FOR: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 struct Sockets {
@@ -82,9 +87,13 @@ impl Sockets {
             }
         };
         let member = login.session.who.member_id;
-        let (connection, mut queue) = self.hub.add(member);
+        let (connection, mut queue, came_online) = self.hub.add(member);
         if let Err(e) = self.ready(&mut socket, &login.session).await {
             tracing::warn!(error = %e, "could not greet a connection");
+        }
+        // After `ready`, so that people seen for the first time are already in the cache.
+        if let Err(e) = self.share_presence(member, came_online).await {
+            tracing::warn!(error = %e, "could not share presence");
         }
 
         let mut heard = Instant::now();
@@ -121,7 +130,137 @@ impl Sockets {
                 () = sleep_until(deadline) => break,
             }
         }
-        self.hub.remove(connection);
+        if self.hub.remove(member, connection) {
+            self.clone().leave(member);
+        }
+    }
+
+    /// Shows this member who is online, and, if they have just arrived, shows them to others.
+    async fn share_presence(&self, member: Uuid, came_online: bool) -> Result<(), Status> {
+        let peers = self.peers(member).await?;
+        for peer in &peers {
+            self.hub.announce_online(*peer, &[member]);
+        }
+        if came_online {
+            self.hub.announce_online(member, &peers);
+        }
+        Ok(())
+    }
+
+    async fn peers(&self, member: Uuid) -> Result<Vec<Uuid>, Status> {
+        let mut db = self.api.db().await?;
+        queries::presence::peers(&mut db, member)
+            .await
+            .map_err(internal)
+    }
+
+    /// Ends the typing of a member with no connections left, then, after a pause, their
+    /// online state.
+    fn leave(self, member: Uuid) {
+        tokio::spawn(async move {
+            for channel in self.hub.typing_in(member) {
+                self.end_typing(member, channel, None).await;
+            }
+            tokio::time::sleep(OFFLINE_AFTER).await;
+            match self.peers(member).await {
+                Ok(peers) => self.hub.announce_offline(member, &peers),
+                Err(e) => tracing::warn!(error = %e, "could not announce someone leaving"),
+            }
+        });
+    }
+
+    async fn set_typing(&self, session: &Session, req: SetTyping) -> Result<(), Status> {
+        let me = session.who.member_id;
+        let channel = parse(&req.channel_id)?;
+        let mut db = self.api.db().await?;
+        let filter = Filter {
+            id: Some(channel),
+            ..Default::default()
+        };
+        let rows = queries::channels(&mut db, me, filter)
+            .await
+            .map_err(internal)?;
+        let Some(row) = rows.first() else {
+            return Err(super::no_channel());
+        };
+        if row.archived {
+            return Err(refused(Refused::Archived));
+        }
+        drop(db);
+
+        if !req.typing {
+            self.end_typing(me, channel, None).await;
+            return Ok(());
+        }
+        let number = self.hub.start_typing(me, channel);
+        self.show_typing(session, channel, true).await?;
+        let sockets = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(TYPING_FOR).await;
+            sockets.end_typing(me, channel, Some(number)).await;
+        });
+        Ok(())
+    }
+
+    /// Tells the others that someone stopped, if they were shown as typing.
+    async fn end_typing(&self, member: Uuid, channel: Uuid, number: Option<u64>) {
+        if !self.hub.stop_typing(member, channel, number) {
+            return;
+        }
+        let gone = self.cached(member).await;
+        if let Err(e) = self.push_typing(member, channel, gone, false).await {
+            tracing::warn!(error = %e, "could not end typing");
+        }
+    }
+
+    /// The name from the cache, or just the id if there is none.
+    async fn cached(&self, member: Uuid) -> MemberSummary {
+        let found = match self.api.db().await {
+            Ok(mut db) => queries::members(&mut db, &[member]).await.ok(),
+            Err(_) => None,
+        };
+        super::person(&found.unwrap_or_default(), member)
+    }
+
+    async fn show_typing(
+        &self,
+        session: &Session,
+        channel: Uuid,
+        typing: bool,
+    ) -> Result<(), Status> {
+        let me = session.who.member_id;
+        let mut db = self.api.db().await?;
+        let people = self
+            .api
+            .identity
+            .resolve(&mut db, &[me], &session.token, &session.correlation_id)
+            .await
+            .map_err(internal)?;
+        drop(db);
+        let who = super::person(&people, me);
+        self.push_typing(me, channel, who, typing).await
+    }
+
+    async fn push_typing(
+        &self,
+        typist: Uuid,
+        channel: Uuid,
+        who: MemberSummary,
+        typing: bool,
+    ) -> Result<(), Status> {
+        let mut db = self.api.db().await?;
+        let audience = writes::audience(&mut db, channel).await.map_err(internal)?;
+        for (member, _, _) in audience {
+            if member != typist {
+                let changed = TypingChanged {
+                    channel_id: channel.to_string(),
+                    member: Some(who.clone()),
+                    typing,
+                };
+                self.hub.send(member, Out::Typing(changed));
+            }
+        }
+        Ok(())
     }
 
     async fn ready(&self, socket: &mut WebSocket, session: &Session) -> Result<(), Status> {
@@ -164,7 +303,11 @@ impl Sockets {
                 .map_err(plain),
             In::MarkRead(req) => self.mark_read(me, req).await.map(|()| None).map_err(plain),
             In::Ping(_) => Ok(Some(Out::Pong(Pong {}))),
-            In::SetTyping(_) => Err(plain(Status::unimplemented("typing is not built yet"))),
+            In::SetTyping(req) => self
+                .set_typing(session, req)
+                .await
+                .map(|()| None)
+                .map_err(plain),
             In::Authenticate(_) => Ok(None),
         }
     }
@@ -191,6 +334,8 @@ impl Sockets {
         .await
         .map_err(refused)?;
         tx.commit().await.map_err(internal)?;
+
+        self.end_typing(session.who.member_id, channel, None).await;
 
         // The message is saved now, so a failure to announce it must not fail the send.
         if sent.is_new
