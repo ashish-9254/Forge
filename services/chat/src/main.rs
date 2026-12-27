@@ -45,11 +45,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
 
     let listener = TcpListener::bind(format!("0.0.0.0:{}", config.ws_port)).await?;
-    let sockets = api::socket::router(api, Arc::new(hub::Hub::default()));
+    let hub = Arc::new(hub::Hub::default());
+    let sockets = api::socket::router(api, hub.clone());
     tracing::info!(grpc = %addr, websocket = %listener.local_addr()?, "chat started");
 
     tokio::select! {
-        () = consumer::run(config.rabbit_url, pool) => {}
+        () = consumer::run(config.rabbit_url, pool, hub) => {}
         result = grpc => result?,
         result = axum::serve(listener, sockets) => result?,
     }

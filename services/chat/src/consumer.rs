@@ -1,5 +1,6 @@
 //! Reads chat.q one event at a time, in order, and reconnects if RabbitMQ goes away.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -11,13 +12,15 @@ use lapin::types::FieldTable;
 use lapin::{Connection, ConnectionProperties, ExchangeKind};
 use sqlx::PgPool;
 
+use crate::api::push;
 use crate::handler::{self, Error};
+use crate::hub::Hub;
 
 const EXCHANGE: &str = "forge.events";
 const QUEUE: &str = "chat.q";
 
 /// Add a key here only together with the code that handles it.
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 13] = [
     "member.created",
     "member.updated",
     "member.deactivated",
@@ -27,18 +30,22 @@ const KEYS: [&str; 9] = [
     "project.member_removed",
     "task.created",
     "task.renamed",
+    "task.handed_off",
+    "task.state_changed",
+    "task.submitted_for_review",
+    "task.approved",
 ];
 
-pub async fn run(url: String, pool: PgPool) {
+pub async fn run(url: String, pool: PgPool, hub: Arc<Hub>) {
     loop {
-        if let Err(e) = consume(&url, &pool).await {
+        if let Err(e) = consume(&url, &pool, &hub).await {
             tracing::warn!(error = %e, "event consumer stopped; reconnecting in 3s");
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
 }
 
-async fn consume(url: &str, pool: &PgPool) -> Result<(), lapin::Error> {
+async fn consume(url: &str, pool: &PgPool, hub: &Hub) -> Result<(), lapin::Error> {
     let conn = Connection::connect(url, ConnectionProperties::default()).await?;
     let channel = conn.create_channel().await?;
     let durable_exchange = ExchangeDeclareOptions {
@@ -92,7 +99,8 @@ async fn consume(url: &str, pool: &PgPool) -> Result<(), lapin::Error> {
             .unwrap_or("");
         let kind = properties.kind().as_ref().map(|s| s.as_str()).unwrap_or("");
         match handler::handle(pool, &delivery.data).await {
-            Ok(()) => {
+            Ok(notices) => {
+                push::notify(pool, hub, notices).await;
                 tracing::info!(event_id = id, r#type = kind, "event handled");
                 delivery.ack(BasicAckOptions::default()).await?;
             }

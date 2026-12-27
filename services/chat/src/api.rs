@@ -16,6 +16,7 @@ use crate::contracts::chat::*;
 use crate::identity::Identity;
 use crate::queries::{self, ChannelRow, Filter, MessageRow};
 
+pub mod push;
 pub mod socket;
 
 pub struct Api {
