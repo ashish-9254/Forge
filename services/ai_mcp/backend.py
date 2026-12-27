@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import grpc
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from stubs import identity_pb2, identity_pb2_grpc, tracker_pb2_grpc
@@ -21,6 +22,10 @@ class Caller:
     member_id: str
     access_token: str  # short-lived token carrying the PAT's scopes
     correlation_id: str
+
+
+def caller_of(ctx: Context) -> Caller:
+    return ctx.request_context.request.state.caller  # set by auth.PatAuth
 
 
 class Backend:
@@ -72,7 +77,11 @@ def _tool_error(method: str, err: grpc.aio.AioRpcError, correlation_id: str) -> 
         grpc.StatusCode.PERMISSION_DENIED,
     ):
         return ToolError(detail)
+    if code == grpc.StatusCode.DEADLINE_EXCEEDED:
+        log.error("%s timed out correlation_id=%s", method, correlation_id)
+        # A write may have been saved even though the answer never arrived.
+        return ToolError("Tracker did not answer in time. If this was a change, check before retrying.")
     log.error("%s failed correlation_id=%s: %s %s", method, correlation_id, code, detail)
-    if code in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED):
+    if code == grpc.StatusCode.UNAVAILABLE:
         return ToolError("Tracker cannot be reached right now. Try again shortly.")
     return ToolError(f"Something went wrong (correlation id {correlation_id}).")

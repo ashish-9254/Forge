@@ -26,7 +26,7 @@ def test_identity_down_is_503_not_401():
 def test_a_mentor_sees_the_read_tools(forge):
     reply = forge.post("tools/list")
     assert reply.status_code == 200, reply.text
-    assert {tool["name"] for tool in reply.json()["result"]["tools"]} == {
+    assert {tool["name"] for tool in reply.json()["result"]["tools"]} >= {
         "list_projects",
         "list_project_members",
         "list_tasks",

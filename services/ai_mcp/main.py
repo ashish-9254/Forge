@@ -6,7 +6,9 @@ import uvicorn
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
+import prompts
 import tools
+import writes
 from auth import PatAuth
 from backend import Backend
 from config import Config
@@ -16,6 +18,8 @@ def create_app(config: Config):
     backend = Backend(config.identity_addr, config.tracker_addr)
     server = MCPServer("forge", instructions="Tasks and projects of IMG Forge.")
     tools.register(server, backend)
+    writes.register(server, backend)
+    prompts.register(server, backend)
     app = server.streamable_http_app(
         stateless_http=True,  # no sessions, so every request carries its own token
         json_response=True,
