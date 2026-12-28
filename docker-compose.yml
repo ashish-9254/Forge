@@ -106,6 +106,29 @@ services:
       timeout: 3s
       retries: 10
 
+  # Chat. Stop `cargo run` before starting it: both use ports 9003 and 8081, and the queue chat.q.
+  chat:
+    build: { context: ., dockerfile: services/chat/Dockerfile }
+    environment:
+      DB_URL: postgres://${DB_USER:-forge}:${DB_PASSWORD:-forge}@chat-db:5432/chat
+      RABBIT_URL: amqp://${RABBIT_USER:-forge}:${RABBIT_PASSWORD:-forge}@rabbitmq:5672/%2f
+      IDENTITY_ADDR: ${IDENTITY_ADDR:-identity:9001}
+      TRACKER_ADDR: ${TRACKER_ADDR:-tracker:9002}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      chat-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      identity: { condition: service_healthy }
+    ports:
+      - "9003:9003"    # gRPC
+      - "8081:8081"    # WebSocket
+    volumes: ["chat-keys:/data"]    # the cache of Identity's signing keys
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/9003'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   # Add each service here when you build it, in the same way.
 
 volumes:
@@ -114,3 +137,4 @@ volumes:
   chat-data:
   rabbit-data:
   tracker-keys:
+  chat-keys:

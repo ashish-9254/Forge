@@ -7,3 +7,4 @@ services/tracker/gen
 **/node_modules
 **/.gradle
 **/build
+**/target

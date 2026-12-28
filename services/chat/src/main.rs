@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
 use tonic::transport::Server;
 
 use crate::contracts::chat::chat_service_server::ChatServiceServer;
@@ -45,9 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = format!("0.0.0.0:{}", config.grpc_port).parse()?;
     let grpc = Server::builder()
         .add_service(ChatServiceServer::from_arc(api.clone()))
-        .serve_with_shutdown(addr, async {
-            let _ = tokio::signal::ctrl_c().await;
-        });
+        .serve_with_shutdown(addr, stopped());
 
     let listener = TcpListener::bind(format!("0.0.0.0:{}", config.ws_port)).await?;
     let sockets = api::socket::router(api, hub.clone());
@@ -60,4 +59,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!("chat stopped");
     Ok(())
+}
+
+/// Ctrl-C in a terminal, or SIGTERM from `docker stop`.
+async fn stopped() {
+    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+        let _ = tokio::signal::ctrl_c().await;
+        return;
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate.recv() => {}
+    }
 }
