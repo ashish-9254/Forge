@@ -129,9 +129,31 @@ services:
       timeout: 3s
       retries: 10
 
+  # Gateway. Stop `python manage.py runserver` before starting it: both use port 8080.
+  gateway:
+    build: { context: ., dockerfile: services/gateway/Dockerfile }
+    environment:
+      IDENTITY_ADDR: ${IDENTITY_ADDR:-identity:9001}
+      TRACKER_ADDR: ${TRACKER_ADDR:-tracker:9002}
+      CHAT_ADDR: ${CHAT_ADDR:-chat:9003}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      identity: { condition: service_healthy }
+    ports: ["8080:8080"]
+    volumes: ["gateway-keys:/data"]    # the cache of Identity's signing keys
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   # Add each service here when you build it, in the same way.
 
 volumes:
+  gateway-keys:
   identity-data:
   tracker-data:
   chat-data:
