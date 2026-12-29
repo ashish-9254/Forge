@@ -9,7 +9,7 @@ from functools import wraps
 import grpc
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
-from google.protobuf.json_format import MessageToDict
+from google.protobuf.json_format import MessageToDict, ParseError
 
 from app import keys
 
@@ -82,6 +82,8 @@ def route(*methods, signed_in=True):
                 return view(request, *args, **kwargs)
             except keys.InvalidToken:
                 return error(401, "invalid or expired token")
+            except ParseError as problem:
+                return error(400, str(problem))
             except keys.CannotVerify:
                 return error(503, "cannot verify tokens right now")
             except grpc.RpcError as failure:

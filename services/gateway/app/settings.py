@@ -11,7 +11,13 @@ def env(name, default):
 
 
 IDENTITY_ADDR = env("IDENTITY_ADDR", "localhost:9001")
+TRACKER_ADDR = env("TRACKER_ADDR", "localhost:9002")
+CHAT_ADDR = env("CHAT_ADDR", "localhost:9003")
 KEYS_FILE = env("KEYS_FILE", "keys-cache.json")
+# Proves to Tracker that a webhook came through the Gateway. Must match Tracker's.
+GATEWAY_SECRET = env("GATEWAY_SECRET", "")
+# The secret typed into the repository's webhook settings on GitHub.
+GITHUB_WEBHOOK_SECRET = env("GITHUB_WEBHOOK_SECRET", "")
 # Set to 1 when the site is served over HTTPS.
 COOKIE_SECURE = env("COOKIE_SECURE", "0") == "1"
 
