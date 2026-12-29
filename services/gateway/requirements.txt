@@ -1,0 +1,4 @@
+Django==6.1.4
+grpcio==1.86.1
+grpcio-tools==1.86.1
+PyJWT[crypto]==2.15.1
