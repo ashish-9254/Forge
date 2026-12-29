@@ -1,7 +1,7 @@
 from django.http import JsonResponse
 from django.urls import path
 
-from app import auth_views, board, github, messaging, task_page, web
+from app import auth_views, board, github, management, messaging, task_page, web
 
 
 def healthz(request):
@@ -16,6 +16,15 @@ def server_error(request):
     return web.error(500, "something went wrong")
 
 
+def by_method(default, **others):
+    """One address served by different views. Any other method gets the default's 405."""
+
+    def view(request, *args, **kwargs):
+        return others.get(request.method, default)(request, *args, **kwargs)
+
+    return view
+
+
 handler404 = not_found
 handler500 = server_error
 
@@ -25,8 +34,15 @@ urlpatterns = [
     path("api/auth/refresh", auth_views.refresh),
     path("api/auth/logout", auth_views.logout),
     path("api/me", auth_views.me),
-    path("api/projects", board.projects),
-    path("api/projects/<str:project>", board.project),
+    path("api/projects", by_method(board.projects, POST=management.create_project)),
+    path("api/projects/<str:project>",
+         by_method(board.project, PATCH=management.update_project)),
+    path("api/projects/<str:project>/members", management.project_members),
+    path("api/projects/<str:project>/members/<str:member>", management.project_member),
+    path("api/projects/<str:project>/milestones", management.milestones),
+    path("api/milestones/<str:milestone>", management.milestone),
+    path("api/projects/<str:project>/labels", management.labels),
+    path("api/labels/<str:label>", management.label),
     path("api/tasks", board.tasks),
     path("api/tasks/<str:task>", board.task),
     path("api/tasks/<str:task>/handoff", board.handoff),
@@ -41,6 +57,11 @@ urlpatterns = [
     path("api/comments/<str:comment>", task_page.comment),
     path("api/subtasks/<str:subtask>", task_page.subtask),
     path("api/members", messaging.members),
+    path("api/members/<str:member>/roles", management.roles),
+    path("api/members/<str:member>/deactivate", management.deactivate),
+    path("api/bots", management.bots),
+    path("api/tokens", management.tokens),
+    path("api/tokens/<str:token>", management.token),
     path("api/channels", messaging.channels),
     path("api/channels/<str:channel>", messaging.channel),
     path("api/channels/<str:channel>/messages", messaging.history),
