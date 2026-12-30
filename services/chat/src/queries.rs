@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::contracts::identity::{MemberKind, MemberSummary};
 
+pub mod admin;
 pub mod events;
 pub mod extras;
 pub mod presence;
@@ -156,13 +157,17 @@ pub async fn mark_read(
     Ok(done.rows_affected() == 1)
 }
 
-/// Adds an Admin to a project room or task thread, with nothing unread. Never to a DM.
+/// Adds an Admin to a project room or task thread, with nothing unread. Never to a DM, and
+/// not once Chat has heard that they are no longer an Admin.
 pub async fn join(db: &mut PgConnection, member: Uuid, channel: Uuid) -> sqlx::Result<()> {
     sqlx::query(
-        "insert into channel_members (channel_id, member_id, last_read_seq)
-         select id, $1, last_seq from channels where id = $2 and kind <> 'dm'
+        "insert into channel_members (channel_id, member_id, last_read_seq, joined_as_admin)
+         select id, $1, last_seq, true from channels
+         where id = $2 and kind <> 'dm'
+           and not exists (select 1 from admin_standing where member_id = $1 and not is_admin)
          on conflict (channel_id, member_id) do update
-             set left_at = null, joined_at = now(), last_read_seq = excluded.last_read_seq
+             set left_at = null, joined_at = now(), last_read_seq = excluded.last_read_seq,
+                 joined_as_admin = true
              where channel_members.left_at is not null",
     )
     .bind(member)

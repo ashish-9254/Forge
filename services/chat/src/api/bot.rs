@@ -1,6 +1,7 @@
 //! PostBotMessage, how an agent such as Standup writes into a project room. Bot tokens are
 //! scoped, so this is the one call that does not ask for a normal login.
 
+use serde::Deserialize;
 use tonic::{Request, Response, Status};
 
 use super::{Api, internal};
@@ -15,6 +16,11 @@ impl Api {
         request: Request<PostBotMessageRequest>,
     ) -> Result<Response<Message>, Status> {
         let session = self.authenticate(&request).await?;
+        if !has_scope(&session.token, "tasks:write") {
+            return Err(Status::permission_denied(
+                "posting needs a bot token with tasks:write",
+            ));
+        }
         let me = session.who.member_id;
         let mut db = self.db().await?;
         let people = self
@@ -65,5 +71,37 @@ impl Api {
             self.hub.send(member, Frame::Unread(changed));
         }
         Ok(Response::new(message))
+    }
+}
+
+/// Whether an already verified token carries a scope. Call it only after `authenticate`.
+fn has_scope(token: &str, wanted: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Claims {
+        #[serde(default)]
+        scopes: Vec<String>,
+    }
+    jsonwebtoken::dangerous::insecure_decode::<Claims>(token)
+        .is_ok_and(|t| t.claims.scopes.iter().any(|s| s == wanted))
+}
+
+#[cfg(test)]
+mod tests {
+    use jsonwebtoken::{EncodingKey, Header, encode};
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_read_only_token_may_not_post() {
+        let token = |claims| {
+            let key = EncodingKey::from_secret(b"only for this test").unwrap();
+            encode(&Header::default(), &claims, &key).unwrap()
+        };
+        let read = token(json!({"scopes": ["tasks:read"]}));
+        let write = token(json!({"scopes": ["tasks:read", "tasks:write"]}));
+        assert!(!has_scope(&read, "tasks:write"));
+        assert!(!has_scope(&token(json!({})), "tasks:write"));
+        assert!(has_scope(&write, "tasks:write"));
     }
 }

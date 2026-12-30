@@ -95,7 +95,8 @@ pub async fn set_archived(
 }
 
 /// Puts a project member in the room and every thread. Someone coming back starts with
-/// nothing unread; a repeated add leaves the read position alone.
+/// nothing unread; a repeated add leaves the read position alone. A channel they had
+/// joined as an Admin now belongs to them as a member.
 pub async fn join_project(db: &mut PgConnection, project: Uuid, member: Uuid) -> sqlx::Result<()> {
     ensure_room(db, project).await?;
     sqlx::query(
@@ -104,8 +105,13 @@ pub async fn join_project(db: &mut PgConnection, project: Uuid, member: Uuid) ->
          where project_id = $1
            and not exists (select 1 from member_cache where member_id = $2 and not active)
          on conflict (channel_id, member_id) do update
-             set left_at = null, joined_at = now(), last_read_seq = excluded.last_read_seq
-             where channel_members.left_at is not null",
+             set left_at = null, joined_as_admin = false,
+                 joined_at = case when channel_members.left_at is null
+                                  then channel_members.joined_at else now() end,
+                 last_read_seq = case when channel_members.left_at is null
+                                      then channel_members.last_read_seq
+                                      else excluded.last_read_seq end
+             where channel_members.left_at is not null or channel_members.joined_as_admin",
     )
     .bind(project)
     .bind(member)
@@ -150,8 +156,8 @@ pub async fn create_thread(
     .execute(&mut *db)
     .await?;
     sqlx::query(
-        "insert into channel_members (channel_id, member_id)
-         select thread.id, m.member_id
+        "insert into channel_members (channel_id, member_id, joined_as_admin)
+         select thread.id, m.member_id, m.joined_as_admin
          from channels thread
          join channels room on room.project_id = thread.project_id and room.kind = 'project'
          join channel_members m on m.channel_id = room.id and m.left_at is null

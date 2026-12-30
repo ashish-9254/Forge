@@ -20,10 +20,11 @@ const EXCHANGE: &str = "forge.events";
 const QUEUE: &str = "chat.q";
 
 /// Add a key here only together with the code that handles it.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "member.created",
     "member.updated",
     "member.deactivated",
+    "member.roles_changed",
     "project.created",
     "project.updated",
     "project.member_added",

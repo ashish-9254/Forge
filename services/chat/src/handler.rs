@@ -7,6 +7,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::contracts::events::{EventEnvelope, event_envelope::Payload};
+use crate::contracts::identity::Role;
+use crate::queries::admin;
 use crate::queries::events as notes;
 use crate::store;
 
@@ -62,6 +64,18 @@ pub async fn apply(db: &mut PgConnection, event: &EventEnvelope) -> Result<Vec<N
         Payload::MemberCreated(e) => member(db, e.member.as_ref()).await?,
         Payload::MemberUpdated(e) => member(db, e.member.as_ref()).await?,
         Payload::MemberDeactivated(e) => member(db, e.member.as_ref()).await?,
+        Payload::MemberRolesChanged(e) => {
+            let who = id(&e.member_id)?;
+            let is_admin = e.roles.contains(&(Role::Admin as i32));
+            let closed = admin::set_standing(db, who, is_admin, e.version).await?;
+            return Ok(closed
+                .into_iter()
+                .map(|channel| Notice::Lost {
+                    channel,
+                    member: who,
+                })
+                .collect());
+        }
         Payload::ProjectCreated(e) => {
             let project = id(&e.project_id)?;
             store::name_room(db, project, &e.name).await?;
@@ -150,7 +164,6 @@ pub async fn apply(db: &mut PgConnection, event: &EventEnvelope) -> Result<Vec<N
             );
             return post(db, id(&e.task_id)?, approver, &text).await;
         }
-        _ => {} // not bound to chat.q
     }
     nothing
 }
