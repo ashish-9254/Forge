@@ -15,6 +15,11 @@ class Config:
     host: str
     port: int
     allowed_hosts: list[str]  # Host headers accepted (DNS rebinding protection)
+    rabbit_url: str = ""
+    triage_token: str = ""  # the Triage bot's personal access token
+    llm_base_url: str = ""  # any OpenAI-compatible endpoint
+    llm_api_key: str = ""  # may stay empty for a local model
+    llm_model: str = ""
 
     @staticmethod
     def from_env() -> "Config":
@@ -24,4 +29,9 @@ class Config:
             host=os.getenv("MCP_HOST", "127.0.0.1"),
             port=int(os.getenv("MCP_PORT", "8082")),
             allowed_hosts=_list("MCP_ALLOWED_HOSTS", "localhost:*,127.0.0.1:*"),
+            rabbit_url=os.getenv("RABBIT_URL", "amqp://forge:forge@localhost:5672/"),
+            triage_token=os.getenv("TRIAGE_BOT_TOKEN", ""),
+            llm_base_url=os.getenv("LLM_BASE_URL", ""),
+            llm_api_key=os.getenv("LLM_API_KEY", ""),
+            llm_model=os.getenv("LLM_MODEL", ""),
         )

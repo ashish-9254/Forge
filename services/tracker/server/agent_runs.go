@@ -70,6 +70,9 @@ func (s *Server) StartAgentRun(ctx context.Context, req *trackerpb.StartAgentRun
 	if err != nil {
 		return nil, err
 	}
+	if err := s.refuseRepeat(ctx, agent, caller.MemberID, trigger); err != nil {
+		return nil, err
+	}
 	project, taskID, err := s.runScope(ctx, req.GetTask(), req.GetProject())
 	if err != nil {
 		return nil, err
