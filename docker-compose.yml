@@ -93,6 +93,7 @@ services:
       RABBIT_URL: amqp://${RABBIT_USER:-forge}:${RABBIT_PASSWORD:-forge}@rabbitmq:5672/
       IDENTITY_ADDR: ${IDENTITY_ADDR:-identity:9001}
       GATEWAY_SECRET: ${GATEWAY_SECRET:-}
+      TRIAGE_BOT_ID: ${TRIAGE_BOT_ID:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       tracker-db: { condition: service_healthy }

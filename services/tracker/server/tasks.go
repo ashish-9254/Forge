@@ -143,7 +143,7 @@ func (s *Server) GetTask(ctx context.Context, req *trackerpb.GetTaskRequest) (*t
 	if err != nil {
 		return nil, invalidArgument(err)
 	}
-	task, err := s.visibleTask(ctx, caller, ref)
+	task, err := s.readableTask(ctx, caller, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -160,9 +160,13 @@ func (s *Server) ListTasks(ctx context.Context, req *trackerpb.ListTasksRequest)
 	if err := requireScope(caller, "tasks:read"); err != nil {
 		return nil, err
 	}
-	filter := store.TaskFilter{MemberID: caller.MemberID, All: caller.IsAdmin()}
+	all, err := s.seesAll(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	filter := store.TaskFilter{MemberID: caller.MemberID, All: all}
 	if strings.TrimSpace(req.GetProject()) != "" {
-		project, err := s.visibleProject(ctx, caller, req.GetProject())
+		project, err := s.readableProject(ctx, caller, req.GetProject())
 		if err != nil {
 			return nil, err
 		}

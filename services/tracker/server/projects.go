@@ -128,7 +128,11 @@ func (s *Server) ListProjects(ctx context.Context, req *trackerpb.ListProjectsRe
 	if err := requireScope(caller, "tasks:read"); err != nil {
 		return nil, err
 	}
-	list, err := s.db.Store().ListProjects(ctx, caller.MemberID, caller.IsAdmin(), statusText(req.GetStatus()))
+	all, err := s.seesAll(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.db.Store().ListProjects(ctx, caller.MemberID, all, statusText(req.GetStatus()))
 	if err != nil {
 		return nil, internal(ctx, "list projects", err)
 	}

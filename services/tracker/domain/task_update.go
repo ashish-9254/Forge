@@ -13,6 +13,7 @@ type Actor struct {
 	IsAdmin    bool
 	IsMentor   bool // a Mentor on the task's project (Mentor and Developer counts as Mentor)
 	IsAssignee bool
+	IsTriage   bool // the Triage agent
 }
 
 func (a Actor) manages() bool { return a.IsAdmin || a.IsMentor }

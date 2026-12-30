@@ -156,7 +156,7 @@ func (s *Server) ListLabels(ctx context.Context, req *trackerpb.ListLabelsReques
 	if err := requireScope(caller, "tasks:read"); err != nil {
 		return nil, err
 	}
-	project, err := s.visibleProject(ctx, caller, req.GetProject())
+	project, err := s.readableProject(ctx, caller, req.GetProject())
 	if err != nil {
 		return nil, err
 	}

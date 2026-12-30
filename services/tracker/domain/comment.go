@@ -69,7 +69,7 @@ func CheckMentions(visibility string, ids []string, roles map[string][]string) e
 // CheckAddComment: anyone who can see the task writes public comments; internal ones are for
 // Mentors on the project and Admins.
 func CheckAddComment(visibility string, a Actor) error {
-	if visibility == "internal" && !a.manages() {
+	if visibility == "internal" && !a.manages() && !a.IsTriage {
 		return denied("only mentors and admins can write internal comments")
 	}
 	return nil

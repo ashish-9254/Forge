@@ -49,7 +49,7 @@ func (s *Server) AddComment(ctx context.Context, req *trackerpb.AddCommentReques
 	if err != nil {
 		return nil, invalidArgument(err)
 	}
-	task, err := s.visibleTask(ctx, caller, ref)
+	task, err := s.readableTask(ctx, caller, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +63,7 @@ func (s *Server) AddComment(ctx context.Context, req *trackerpb.AddCommentReques
 		if err != nil {
 			return err
 		}
+		actor.IsTriage = s.isTriageBot(caller)
 		if err := domain.CheckAddComment(visibility, actor); err != nil {
 			return taskRuleError(err)
 		}
@@ -212,7 +213,7 @@ func (s *Server) ListComments(ctx context.Context, req *trackerpb.ListCommentsRe
 		}
 		after = &cursor
 	}
-	task, err := s.visibleTask(ctx, caller, ref)
+	task, err := s.readableTask(ctx, caller, ref)
 	if err != nil {
 		return nil, err
 	}

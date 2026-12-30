@@ -33,9 +33,10 @@ type PlatformRoles interface {
 // Server answers Tracker's gRPC calls. Calls it does not implement yet return UNIMPLEMENTED.
 type Server struct {
 	trackerpb.UnimplementedTrackerServiceServer
-	db       DB
-	members  MemberResolver
-	identity PlatformRoles
+	db        DB
+	members   MemberResolver
+	identity  PlatformRoles
+	triageBot string // may be empty
 }
 
 func New(db DB, members MemberResolver, identity PlatformRoles) *Server {

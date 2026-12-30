@@ -42,7 +42,7 @@ func (s *Server) ListProjectActivity(ctx context.Context, req *trackerpb.ListPro
 		at := ts.AsTime()
 		since = &at
 	}
-	project, err := s.visibleProject(ctx, caller, req.GetProject())
+	project, err := s.readableProject(ctx, caller, req.GetProject())
 	if err != nil {
 		return nil, err
 	}

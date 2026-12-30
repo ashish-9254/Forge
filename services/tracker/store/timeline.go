@@ -25,7 +25,7 @@ func (s *Store) AddTimelineEntry(ctx context.Context, e TimelineEntry) error {
 	if data == nil {
 		data = map[string]any{}
 	}
-	payload, err := json.Marshal(data)
+	payload, err := json.Marshal(markVia(ctx, data))
 	if err != nil {
 		return fmt.Errorf("serialize timeline entry %q: %w", e.Type, err)
 	}

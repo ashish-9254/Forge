@@ -58,7 +58,9 @@ func run() error {
 	}
 	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(auth.UnaryInterceptor(auth.NewVerifier(keys), cfg.GatewaySecret)))
 	resolver := members.NewResolver(db.Store(), identity)
-	trackerpb.RegisterTrackerServiceServer(grpcServer, server.New(db, resolver, identity))
+	srv := server.New(db, resolver, identity)
+	srv.SetTriageBot(cfg.TriageBotID)
+	trackerpb.RegisterTrackerServiceServer(grpcServer, srv)
 
 	consumer := events.NewConsumer(cfg.RabbitURL, "tracker.q", events.MemberKeys, events.NewMemberHandler(db))
 	publisher := events.NewPublisher(cfg.RabbitURL, db.Store())
