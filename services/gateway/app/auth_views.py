@@ -55,16 +55,13 @@ def refresh(request):
     token = request.COOKIES.get(COOKIE)
     if not token:
         return error(401, "sign in first")
-    try:
-        session = clients.identity().RefreshSession(
-            identity_pb2.RefreshSessionRequest(refresh_token=token),
-            metadata=clients.metadata(request.correlation_id),
-            timeout=clients.TIMEOUT,
-        )
-    except grpc.RpcError as failure:
-        if failure.code() == grpc.StatusCode.UNAUTHENTICATED:
-            return signed_out(error(401, "sign in again"))
-        raise
+    # A refresh token works once. If two tabs send the same one together, the loser is refused,
+    # and it must not delete the cookie: the winner has just put the new token there.
+    session = clients.identity().RefreshSession(
+        identity_pb2.RefreshSessionRequest(refresh_token=token),
+        metadata=clients.metadata(request.correlation_id),
+        timeout=clients.TIMEOUT,
+    )
     return session_reply(session)
 
 

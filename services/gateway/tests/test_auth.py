@@ -55,12 +55,12 @@ class AuthTest(SimpleTestCase):
         self.assertEqual(reply.status_code, 503)
         self.assertNotIn("refused", reply.content.decode())
 
-    def test_a_dead_refresh_token_is_cleared(self):
+    def test_a_refused_refresh_leaves_the_cookie_alone(self):
         self.identity.RefreshSession.side_effect = helpers.Refused(grpc.StatusCode.UNAUTHENTICATED)
-        self.client.cookies["forge_refresh"] = "old"
+        self.client.cookies["forge_refresh"] = "used-by-the-other-tab"
         reply = self.post("/api/auth/refresh", {})
         self.assertEqual(reply.status_code, 401)
-        self.assertEqual(reply.cookies["forge_refresh"].value, "")
+        self.assertNotIn("forge_refresh", reply.cookies)
 
     def test_logout_that_cannot_revoke_keeps_the_cookie(self):
         self.client.cookies["forge_refresh"] = "live"
