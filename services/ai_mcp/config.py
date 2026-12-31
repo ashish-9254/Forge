@@ -20,6 +20,12 @@ class Config:
     llm_base_url: str = ""  # any OpenAI-compatible endpoint
     llm_api_key: str = ""  # may stay empty for a local model
     llm_model: str = ""
+    standup_token: str = ""  # each agent is its own bot
+    nudge_token: str = ""
+    chat_addr: str = "localhost:9003"
+    standup_time: str = "10:00"
+    nudge_time: str = "11:00"
+    timezone: str = "Asia/Kolkata"
 
     @staticmethod
     def from_env() -> "Config":
@@ -34,4 +40,10 @@ class Config:
             llm_base_url=os.getenv("LLM_BASE_URL", ""),
             llm_api_key=os.getenv("LLM_API_KEY", ""),
             llm_model=os.getenv("LLM_MODEL", ""),
+            standup_token=os.getenv("STANDUP_BOT_TOKEN", ""),
+            nudge_token=os.getenv("NUDGE_BOT_TOKEN", ""),
+            chat_addr=os.getenv("CHAT_ADDR", "localhost:9003"),
+            standup_time=os.getenv("STANDUP_TIME", "10:00"),
+            nudge_time=os.getenv("NUDGE_TIME", "11:00"),
+            timezone=os.getenv("AGENT_TIMEZONE", "Asia/Kolkata"),
         )

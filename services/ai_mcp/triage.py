@@ -83,7 +83,7 @@ class Triage:
         try:
             # Tracker refuses a trigger that already succeeded, so a repeat posts nothing.
             run = await self.bot.start_run(
-                pb.AGENT_KIND_TRIAGE, key, event.event_id, {"task": key}, correlation_id
+                pb.AGENT_KIND_TRIAGE, event.event_id, {"task": key}, correlation_id, task=key
             )
         except grpc.aio.AioRpcError as err:
             if err.code() == grpc.StatusCode.ALREADY_EXISTS:

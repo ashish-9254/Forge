@@ -27,24 +27,34 @@ class Bot:
         channel = grpc.aio.insecure_channel(self._tracker_addr)
         return tracker_pb2_grpc.TrackerServiceStub(channel)
 
-    async def call(self, method: str, request, correlation_id: str):
-        """Calls Tracker as the bot. Raises grpc.aio.AioRpcError."""
+    async def metadata(self, correlation_id: str) -> tuple:
+        """What goes with every call the bot makes: its token and the correlation id."""
         if time.time() > self._expires_at - REFRESH_BEFORE_SECONDS:
             claims = await self._backend.exchange(self._pat, correlation_id)
             self._access_token = claims.access_token
             self._expires_at = claims.access_expires_at.seconds
-        metadata = (
+        return (
             ("authorization", f"Bearer {self._access_token}"),
             ("x-correlation-id", correlation_id),
         )
+
+    async def call(self, method: str, request, correlation_id: str):
+        """Calls Tracker as the bot. Raises grpc.aio.AioRpcError."""
+        metadata = await self.metadata(correlation_id)
         return await getattr(self._tracker, method)(
             request, metadata=metadata, timeout=TIMEOUT_SECONDS
         )
 
     async def start_run(
-        self, agent: int, task: str, trigger: str, inputs: dict, correlation_id: str
+        self,
+        agent: int,
+        trigger: str,
+        inputs: dict,
+        correlation_id: str,
+        task: str = "",
+        project: str = "",
     ) -> "Run":
-        request = pb.StartAgentRunRequest(agent=agent, task=task, trigger=trigger)
+        request = pb.StartAgentRunRequest(agent=agent, task=task, project=project, trigger=trigger)
         request.input.update(inputs)
         run = await self.call("StartAgentRun", request, correlation_id)
         return Run(self, run.id, correlation_id)
