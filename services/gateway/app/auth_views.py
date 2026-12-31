@@ -4,6 +4,7 @@ token stays in a cookie that scripts cannot read."""
 import grpc
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
+from google.protobuf.json_format import ParseDict
 
 from app import clients
 from app.web import body, error, route, to_json
@@ -12,6 +13,8 @@ from identity import identity_pb2
 COOKIE = "forge_refresh"
 COOKIE_PATH = "/api/auth"
 COOKIE_AGE = 30 * 24 * 3600  # Identity decides when the token really expires.
+# Identity sends an email before it answers, which takes longer than other calls.
+MAIL_TIMEOUT = 10
 
 
 def session_reply(session):
@@ -48,6 +51,48 @@ def login(request):
         timeout=clients.TIMEOUT,
     )
     return session_reply(session)
+
+
+@route("POST", signed_in=False)
+def register(request):
+    """Body: {"email", "password", "displayName"}. Identity emails a code to the address."""
+    data = body(request)
+    if data is None:
+        return error(400, "send a JSON object")
+    reply = clients.identity().Register(
+        ParseDict(data, identity_pb2.RegisterRequest()),
+        metadata=clients.metadata(request.correlation_id),
+        timeout=MAIL_TIMEOUT,
+    )
+    return JsonResponse(to_json(reply))
+
+
+@route("POST", signed_in=False)
+def verify_otp(request):
+    """Body: {"email", "otp", "password"}. A right code signs the person in."""
+    data = body(request)
+    if data is None:
+        return error(400, "send a JSON object")
+    session = clients.identity().VerifyOtp(
+        ParseDict(data, identity_pb2.VerifyOtpRequest()),
+        metadata=clients.metadata(request.correlation_id),
+        timeout=clients.TIMEOUT,
+    )
+    return session_reply(session)
+
+
+@route("POST")
+def add_email(request):
+    """Body: {"email", "password"}. For a signed-in member who has no email login."""
+    data = body(request)
+    if data is None:
+        return error(400, "send a JSON object")
+    reply = clients.identity().AddEmailPassword(
+        ParseDict(data, identity_pb2.AddEmailPasswordRequest()),
+        metadata=clients.metadata(request.correlation_id, request.caller.token),
+        timeout=MAIL_TIMEOUT,
+    )
+    return JsonResponse(to_json(reply))
 
 
 @route("POST", signed_in=False)

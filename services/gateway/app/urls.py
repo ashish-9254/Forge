@@ -1,7 +1,7 @@
 from django.http import JsonResponse
 from django.urls import path
 
-from app import auth_views, board, github, management, messaging, task_page, web
+from app import auth_views, board, github, lookups, management, messaging, task_page, web
 
 
 def healthz(request):
@@ -33,6 +33,9 @@ urlpatterns = [
     path("api/auth/login", auth_views.login),
     path("api/auth/refresh", auth_views.refresh),
     path("api/auth/logout", auth_views.logout),
+    path("api/auth/register", auth_views.register),
+    path("api/auth/verify-otp", auth_views.verify_otp),
+    path("api/auth/add-email", auth_views.add_email),
     path("api/me", auth_views.me),
     path("api/projects", by_method(board.projects, POST=management.create_project)),
     path("api/projects/<str:project>",
@@ -69,6 +72,11 @@ urlpatterns = [
     path("api/channels/<str:channel>/join", messaging.join),
     path("api/dms", messaging.direct_message),
     path("api/unread", messaging.unread),
+    path("api/search", lookups.search),
+    path("api/projects/<str:project>/activity", lookups.activity),
+    path("api/agent-runs", lookups.agent_runs),
+    path("api/agent-runs/<str:run>", lookups.agent_run),
+    path("api/presence", lookups.presence),
     path("api/review/criteria", github.criteria),
     path("webhooks/github", github.webhook),
 ]
