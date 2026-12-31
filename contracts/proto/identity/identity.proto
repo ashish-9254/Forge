@@ -51,6 +51,7 @@ message RegisterResponse {
 message VerifyOtpRequest {
   string email = 1;
   string otp = 2;
+  string password = 3;  // must match the password the code was asked with
 }
 message LoginRequest {
   string email = 1;

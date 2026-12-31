@@ -20,6 +20,16 @@ spring:
     password: ${RABBIT_PASSWORD:forge}
     publisher-confirm-type: simple
     connection-timeout: 5s
+  mail:
+    # Mailpit by default: it catches every mail and shows it at http://localhost:8025
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      "[mail.smtp.connectiontimeout]": 2000
+      "[mail.smtp.timeout]": 2000
+      "[mail.smtp.writetimeout]": 2000
 
 grpc:
   port: 9001
@@ -29,6 +39,12 @@ bootstrap:
     email: ${BOOTSTRAP_ADMIN_EMAIL:admin@forge.local}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:admin12345}
     name: ${BOOTSTRAP_ADMIN_NAME:Forge Admin}
+
+mail:
+  from: ${MAIL_FROM:forge@forge.local}
+
+otp:
+  ttl-minutes: 10
 
 signing:
   key-secret: ${SIGNING_KEY_SECRET:dev-only-change-me}

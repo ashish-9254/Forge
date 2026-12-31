@@ -17,17 +17,22 @@ public class GrpcServer implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(GrpcServer.class);
 
-    private final Server server;
+    private final IdentityGrpcService service;
+    private final AuthInterceptor auth;
     private final int port;
+    private Server server;
     private boolean running = false;
 
     public GrpcServer(IdentityGrpcService service, AuthInterceptor auth, @Value("${grpc.port}") int port) {
+        this.service = service;
+        this.auth = auth;
         this.port = port;
-        this.server = ServerBuilder.forPort(port).intercept(auth).addService(service).build();
     }
 
     @Override
     public void start() {
+        // A gRPC server cannot be started twice, so each start builds a new one.
+        server = ServerBuilder.forPort(port).intercept(auth).addService(service).build();
         try {
             server.start();
         } catch (IOException e) {

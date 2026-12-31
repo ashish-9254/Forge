@@ -3,6 +3,7 @@
 name: forge
 
 services:
+  mailpit: { image: "axllent/mailpit:v1.35.1", ports: ["1025:1025", "8025:8025"] }
   identity-db:
     image: postgres:16-alpine
     environment:
@@ -69,6 +70,7 @@ services:
       DB_USER: ${DB_USER:-forge}
       DB_PASSWORD: ${DB_PASSWORD:-forge}
       RABBIT_HOST: rabbitmq
+      SMTP_HOST: mailpit
       RABBIT_USER: ${RABBIT_USER:-forge}
       RABBIT_PASSWORD: ${RABBIT_PASSWORD:-forge}
       SIGNING_KEY_SECRET: ${SIGNING_KEY_SECRET:-dev-only-change-me}

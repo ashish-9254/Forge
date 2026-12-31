@@ -51,6 +51,38 @@ public class MemberEntity {
         this.updatedAt = this.createdAt;
     }
 
+    /** A registration that has not proved its email yet: it cannot sign in and nobody is told of it. */
+    public static MemberEntity pending(String displayName, String email) {
+        MemberEntity member = new MemberEntity("human", displayName, email, null);
+        member.active = false;
+        return member;
+    }
+
+    public boolean isPending() {
+        return "human".equals(kind) && !active && passwordHash == null
+                && channeliId == null && emailVerifiedAt == null;
+    }
+
+    /** Only for a pending registration, which no other service has seen yet. */
+    public void rename(String name) { displayName = name; updatedAt = Instant.now(); }
+
+    /** The email is proved: the registration becomes a member, still at version 1. */
+    public void verify(String hash) {
+        passwordHash = hash;
+        emailVerifiedAt = Instant.now();
+        active = true;
+        updatedAt = emailVerifiedAt;
+    }
+
+    public void addEmailLogin(String address, String hash) {
+        email = address;
+        passwordHash = hash;
+        emailVerifiedAt = Instant.now();
+        touch();
+    }
+
+    public void releaseEmail() { email = null; updatedAt = Instant.now(); }
+
     /** Call on every change after creation: bumps the version and the update time. */
     public void touch() {
         this.version++;

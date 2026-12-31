@@ -52,7 +52,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Component
-public class IdentityGrpcService extends IdentityServiceGrpc.IdentityServiceImplBase {
+public class IdentityGrpcService extends RegistrationRpcs {
 
     private static final int MAX_SUMMARY_IDS = 200;
 
