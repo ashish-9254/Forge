@@ -1,6 +1,8 @@
 """The AI/MCP service: an MCP server for mentors, and the agents."""
 
 import asyncio
+import base64
+import binascii
 import logging
 from zoneinfo import ZoneInfo
 
@@ -17,8 +19,10 @@ from auth import PatAuth
 from backend import Backend
 from bot import Bot
 from config import Config
+from github_app import GitHubApp
 from llm import LLM
 from nudge import Nudge
+from pr_ready import PullRequestReady
 from standup import Standup
 from triage import Triage
 
@@ -75,10 +79,29 @@ def create_nudge(config: Config) -> Nudge | None:
     return Nudge(bot, create_llm(config), ZoneInfo(config.timezone))
 
 
+def create_pr_ready(config: Config) -> PullRequestReady | None:
+    if not (config.github_bot_token and config.github_app_id and config.github_app_key):
+        log.warning(
+            "GitHub is off: set GITHUB_BOT_TOKEN, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY_B64"
+        )
+        return None
+    try:
+        key = base64.b64decode(config.github_app_key, validate=True).decode()
+    except (binascii.Error, UnicodeDecodeError):
+        log.error("GitHub is off: GITHUB_APP_PRIVATE_KEY_B64 is not base64 of a .pem file")
+        return None
+    github = GitHubApp(config.github_app_id, key, config.github_api_url)
+    return PullRequestReady(create_bot(config, config.github_bot_token), github)
+
+
 def start_agents(config: Config) -> list[asyncio.Task]:
     jobs = []
+    rabbit = config.rabbit_url
     if triage := create_triage(config):
-        jobs.append(consumer.consume(config.rabbit_url, triage.handle))
+        jobs.append(consumer.consume(rabbit, "ai_mcp.q", "task.created", triage.handle))
+    if ready := create_pr_ready(config):
+        key = "task.submitted_for_review"
+        jobs.append(consumer.consume(rabbit, "ai_mcp.review.q", key, ready.handle, 60))
     zone = ZoneInfo(config.timezone)
     if standup := create_standup(config):
         jobs.append(schedule.daily("Standup", config.standup_time, zone, standup.run))

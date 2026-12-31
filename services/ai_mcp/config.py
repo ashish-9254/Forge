@@ -26,6 +26,10 @@ class Config:
     standup_time: str = "10:00"
     nudge_time: str = "11:00"
     timezone: str = "Asia/Kolkata"
+    github_bot_token: str = ""  # the bot that records what happened on GitHub
+    github_app_id: str = ""
+    github_app_key: str = ""  # the App's private key, base64 of the .pem file
+    github_api_url: str = "https://api.github.com"
 
     @staticmethod
     def from_env() -> "Config":
@@ -46,4 +50,8 @@ class Config:
             standup_time=os.getenv("STANDUP_TIME", "10:00"),
             nudge_time=os.getenv("NUDGE_TIME", "11:00"),
             timezone=os.getenv("AGENT_TIMEZONE", "Asia/Kolkata"),
+            github_bot_token=os.getenv("GITHUB_BOT_TOKEN", ""),
+            github_app_id=os.getenv("GITHUB_APP_ID", ""),
+            github_app_key=os.getenv("GITHUB_APP_PRIVATE_KEY_B64", ""),
+            github_api_url=os.getenv("GITHUB_API_URL") or "https://api.github.com",
         )

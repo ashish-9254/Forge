@@ -153,6 +153,37 @@ services:
 
   # Add each service here when you build it, in the same way.
 
+  # AI and MCP. Stop `python main.py` before starting it: both use port 8082.
+  ai_mcp:
+    build: { context: ., dockerfile: services/ai_mcp/Dockerfile }
+    environment:
+      IDENTITY_ADDR: ${IDENTITY_ADDR:-identity:9001}
+      TRACKER_ADDR: ${TRACKER_ADDR:-tracker:9002}
+      CHAT_ADDR: ${CHAT_ADDR:-chat:9003}
+      RABBIT_URL: amqp://${RABBIT_USER:-forge}:${RABBIT_PASSWORD:-forge}@rabbitmq:5672/
+      MCP_HOST: 0.0.0.0
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      TRIAGE_BOT_TOKEN: ${TRIAGE_BOT_TOKEN:-}
+      STANDUP_BOT_TOKEN: ${STANDUP_BOT_TOKEN:-}
+      NUDGE_BOT_TOKEN: ${NUDGE_BOT_TOKEN:-}
+      GITHUB_BOT_TOKEN: ${GITHUB_BOT_TOKEN:-}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY_B64: ${GITHUB_APP_PRIVATE_KEY_B64:-}
+      GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      tracker: { condition: service_healthy }
+      chat: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    ports: ["127.0.0.1:8082:8082"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8082), 2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   gateway-keys:
   identity-data:

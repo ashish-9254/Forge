@@ -8,3 +8,5 @@ services/tracker/gen
 **/.gradle
 **/build
 **/target
+services/ai_mcp/gen
+**/.pytest_cache
