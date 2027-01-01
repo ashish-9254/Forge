@@ -10,3 +10,4 @@ services/tracker/gen
 **/target
 services/ai_mcp/gen
 **/.pytest_cache
+**/dist

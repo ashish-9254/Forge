@@ -1,0 +1,15 @@
+.env
+gen/
+node_modules/
+target/
+build/
+.gradle/
+__pycache__/
+.venv/
+*.pyc
+.idea/
+.vscode/
+.DS_Store
+keys-cache.json
+services/frontend/node_modules/
+services/frontend/dist/
