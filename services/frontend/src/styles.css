@@ -31,3 +31,33 @@ main h1 { margin: 0 0 12px; font-size: 20px; }
 .medium, .avatar { background: var(--soft); color: var(--accent); }
 .avatar { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 10px; font-weight: 600; }
 @media (max-width: 700px) { .shell { grid-template-columns: 1fr; height: auto; } .board { min-height: 60vh; } }
+.task { display: grid; grid-template-columns: minmax(0, 1fr) 260px; min-height: 0; }
+.task main, aside { overflow: auto; }
+.task h2 { font-size: 13px; margin: 16px 0 4px; }
+aside { display: flex; flex-direction: column; gap: 8px; padding: 14px; background: #fff; border-left: 1px solid var(--line); }
+dl { display: grid; grid-template-columns: 80px 1fr; gap: 6px; margin: 0; }
+dt { color: var(--mute); }
+dd { margin: 0; }
+textarea, select, form input:not([type]) { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.task form { display: grid; gap: 6px; justify-items: start; margin-top: 8px; }
+.task textarea, form input:not([type]) { width: 100%; }
+.text { white-space: pre-wrap; margin: 4px 0; }
+.box { background: var(--col); padding: 10px; border-radius: 6px; }
+.internal { background: #fff3da; border-color: #e5a93d; }
+.tabs { display: flex; gap: 6px; margin: 16px 0 8px; }
+.start { align-self: flex-start; }
+.card h3 .link { padding: 0; text-align: left; color: var(--ink); font-weight: 600; }
+.timeline li { margin-bottom: 12px; }
+@media (max-width: 900px) { .task { grid-template-columns: 1fr; overflow: auto; } }
+.chat { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 0; }
+.chat aside { border-left: 0; border-right: 1px solid var(--line); }
+.chat .nav { display: flex; justify-content: space-between; width: 100%; }
+.messages { flex: 1; overflow: auto; }
+.composer { display: flex; gap: 8px; }
+.composer input { flex: 1; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.panel { display: grid; gap: 8px; max-width: 520px; padding: 12px; margin-bottom: 10px; background: #fff; border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; }
+.line { display: flex; gap: 10px; align-items: center; width: 100%; padding: 6px; border-bottom: 1px solid var(--line); }
+.scroll { overflow: auto; }
+.panel input, nav input, .bar input { font: inherit; width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
+.bar input { width: auto; }

@@ -34,3 +34,4 @@ export async function api(path, method = 'GET', body) {
 }
 
 export function forget() { token = null }
+export const accessToken = () => token
