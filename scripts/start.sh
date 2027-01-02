@@ -52,18 +52,18 @@ sign_in() {
   return 1
 }
 
-reset=no
-[ "${1:-}" = "--reset" ] && reset=yes
+case "${1:-}" in "") reset=no ;; --reset) reset=yes ;; *) die "usage: $0 [--reset]" ;; esac
 
 for tool in docker curl jq; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 docker info >/dev/null 2>&1 || die "Docker is not running, or you may not use it"
 
-[ -f .env ] || cp .env.example .env
+had_env=yes; [ -f .env ] || { cp .env.example .env; had_env=no; }
 
 project=$(docker compose config --format json | jq -r .name)
 volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
+if [ "$had_env$reset" = nono ] && [ -n "$volumes" ]; then rm .env; die "data exists but .env is missing: restore your old .env, or run with --reset"; fi
 
 if [ -z "$volumes" ] || [ "$reset" = yes ]; then
   if [ -n "$volumes" ]; then
