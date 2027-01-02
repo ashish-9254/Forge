@@ -76,6 +76,7 @@ services:
       RABBIT_PASSWORD: ${RABBIT_PASSWORD:-forge}
       SIGNING_KEY_SECRET: ${SIGNING_KEY_SECRET:-dev-only-change-me}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-admin12345}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@forge.local}
     depends_on:
       identity-db: { condition: service_healthy }
       mailpit: { condition: service_started }

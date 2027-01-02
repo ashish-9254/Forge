@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from './api.js'
+import EditProject from './EditProject.jsx'
 
 const ROLES = ['ADMIN', 'MENTOR', 'DEVELOPER']
 
@@ -58,6 +59,7 @@ export default function Admin({ reload }) {
         </div>
       )}
 
+      <EditProject reload={reload} />
       <h2>Projects</h2>
       <form className="panel" onSubmit={e => project(e, false)}>
         <input name="key" required placeholder="Key, e.g. CHK" />
@@ -65,6 +67,7 @@ export default function Admin({ reload }) {
         <input name="repo" placeholder="GitHub repo, e.g. IMG/chakra" />
         <button className="primary">Create project</button>
         <button type="button" onClick={e => project(e, true)}>Archive the project with this key</button>
+        <button type="button" onClick={e => { const k = e.target.closest("form").elements.key.value.trim().toUpperCase(); run(async () => { await api(`/projects/${k}`, "PATCH", { status: "PROJECT_STATUS_ACTIVE" }); await reload() }, k + " restored") }}>Restore the project with this key</button>
       </form>
     </main>
   )

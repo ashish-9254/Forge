@@ -61,3 +61,5 @@ textarea, select, form input:not([type]) { font: inherit; padding: 8px; border: 
 .scroll { overflow: auto; }
 .panel input, nav input, .bar input { font: inherit; width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
 .bar input { width: auto; }
+.folder { display: flex; flex-direction: column; gap: 2px; }
+.sub { padding-left: 16px; }
