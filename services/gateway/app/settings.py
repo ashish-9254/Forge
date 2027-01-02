@@ -39,3 +39,8 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
     "root": {"handlers": ["console"], "level": "INFO"},
 }
+
+CHANNELI_BASE_URL = os.environ.get("CHANNELI_BASE_URL", "https://channeli.in")
+CHANNELI_CLIENT_ID = os.environ.get("CHANNELI_CLIENT_ID", "")
+CHANNELI_REDIRECT_URI = os.environ.get(
+    "CHANNELI_REDIRECT_URI", "http://localhost:5173/api/auth/channeli/callback")

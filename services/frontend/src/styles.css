@@ -63,3 +63,5 @@ textarea, select, form input:not([type]) { font: inherit; padding: 8px; border: 
 .bar input { width: auto; }
 .folder { display: flex; flex-direction: column; gap: 2px; }
 .sub { padding-left: 16px; }
+.channeli { display: block; text-align: center; padding: 9px; border-radius: 6px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+.or { text-align: center; color: var(--mute); font-size: 12px; }

@@ -72,6 +72,10 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-forge}
       RABBIT_HOST: rabbitmq
       SMTP_HOST: mailpit
+      CHANNELI_REDIRECT_URI: ${CHANNELI_REDIRECT_URI:-http://localhost:5173/api/auth/channeli/callback}
+      CHANNELI_BASE_URL: ${CHANNELI_BASE_URL:-https://channeli.in}
+      CHANNELI_CLIENT_SECRET: ${CHANNELI_CLIENT_SECRET:-}
+      CHANNELI_CLIENT_ID: ${CHANNELI_CLIENT_ID:-}
       RABBIT_USER: ${RABBIT_USER:-forge}
       RABBIT_PASSWORD: ${RABBIT_PASSWORD:-forge}
       SIGNING_KEY_SECRET: ${SIGNING_KEY_SECRET:-dev-only-change-me}
@@ -145,6 +149,9 @@ services:
       GATEWAY_SECRET: ${GATEWAY_SECRET:-}
       GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      CHANNELI_REDIRECT_URI: ${CHANNELI_REDIRECT_URI:-http://localhost:5173/api/auth/channeli/callback}
+      CHANNELI_BASE_URL: ${CHANNELI_BASE_URL:-https://channeli.in}
+      CHANNELI_CLIENT_ID: ${CHANNELI_CLIENT_ID:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       identity: { condition: service_healthy }

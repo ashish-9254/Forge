@@ -22,7 +22,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /** The three email account calls. IdentityGrpcService extends this and has the rest. */
-abstract class RegistrationRpcs extends IdentityServiceGrpc.IdentityServiceImplBase {
+abstract class RegistrationRpcs extends ChanneliRpcs {
 
     private static final Logger log = LoggerFactory.getLogger(RegistrationRpcs.class);
 

@@ -83,6 +83,17 @@ public class MemberEntity {
 
     public void releaseEmail() { email = null; updatedAt = Instant.now(); }
 
+    /** A first Channel i sign-in. The institute's address, when given, counts as verified. */
+    public static MemberEntity fromChanneli(String displayName, String channeliId, String email) {
+        MemberEntity member = new MemberEntity("human", displayName, email, null);
+        member.channeliId = channeliId;
+        member.emailVerifiedAt = email == null ? null : member.createdAt;
+        return member;
+    }
+
+    public void linkChanneli(String id) { channeliId = id; touch(); }
+    public void updateName(String name) { displayName = name; touch(); }
+
     /** Call on every change after creation: bumps the version and the update time. */
     public void touch() {
         this.version++;

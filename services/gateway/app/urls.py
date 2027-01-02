@@ -1,7 +1,7 @@
 from django.http import JsonResponse
 from django.urls import path
 
-from app import auth_views, board, github, lookups, management, messaging, task_page, web
+from app import auth_views, board, channeli, github, lookups, management, messaging, task_page, web
 
 
 def healthz(request):
@@ -33,6 +33,8 @@ urlpatterns = [
     path("api/auth/login", auth_views.login),
     path("api/auth/refresh", auth_views.refresh),
     path("api/auth/logout", auth_views.logout),
+    path("api/auth/channeli", channeli.start),
+    path("api/auth/channeli/callback", channeli.callback),
     path("api/auth/register", auth_views.register),
     path("api/auth/verify-otp", auth_views.verify_otp),
     path("api/auth/add-email", auth_views.add_email),

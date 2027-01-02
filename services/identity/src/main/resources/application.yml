@@ -52,3 +52,9 @@ signing:
 token:
   access-ttl-minutes: 15
   refresh-ttl-days: 7
+
+channeli:
+  base-url: ${CHANNELI_BASE_URL:https://channeli.in}
+  client-id: ${CHANNELI_CLIENT_ID:}
+  client-secret: ${CHANNELI_CLIENT_SECRET:}
+  redirect-uri: ${CHANNELI_REDIRECT_URI:http://localhost:5173/api/auth/channeli/callback}
